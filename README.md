@@ -1,6 +1,15 @@
-# My Finances (offline)
+<p align="center"><img src="docs/logo.png" width="96" alt="Kharcha logo"></p>
 
-Everything is stored in this folder as plain CSV files. There is no cloud, no account, and no internet needed. You can open any of the files in LibreOffice Calc, Excel or a text editor.
+# Kharcha
+
+An offline personal finance ledger with an Android app that tells you what's safe to spend today and what to do with the rest: emergency fund first, then insurance, then investing. Fixed rules, no AI, no account, nothing sent anywhere.
+
+- **`fin.py`**: the ledger on your computer. Everything is plain CSV files in `data/`, which you can open in LibreOffice Calc, Excel or a text editor.
+- **Kharcha (Android)**: the same ledger on your phone, either on its own or synced with `fin.py` over your home Wi-Fi.
+
+![Today, adding an entry, Plan and Wealth](docs/screens.png)
+
+*Screens show sample data.*
 
 ## Where things are
 
@@ -59,87 +68,60 @@ python3 fin.py serve
   - If the terminal shows nothing at all when the phone tries, the firewall is blocking it. Allow your home network once with: `sudo ufw allow from 192.168.29.0/24 to any port 8000 proto tcp`. Use the first three numbers of the printed address in place of `192.168.29`.
 - The connection is plain HTTP, so only use it on your own Wi-Fi, never on public Wi-Fi.
 
-## Kharcha 5 (the current app)
-
-`android5/Kharcha.apk` is the app to install: version 5.1, the redesign from `PLAN-redesign.md`. It updates straight
-over 4.5 and keeps your data and laptop link. It uses the same money rules and sync as before (it compiles those
-files from `android/src`), with new screens. Rebuild with `cd android5 && ./gradlew :app:assembleRelease` (needs
-internet the first time, to fetch libraries; the app itself needs none). The top of `PLAN-redesign.md` lists what's
-built, untested and missing. The section below describes the 4.5 screens; the rules and "how the numbers work" still apply.
-
 ## Kharcha (Android app)
 
-**Kharcha** is your ledger on the phone. It works in one of two ways, chosen on its first screen:
-- **On the phone only** (tap **Start**): the phone keeps everything itself. No laptop, account or internet needed. This is how anyone else would use it. **Start** goes straight into a short guide: it explains the six steps (emergency fund, health insurance, term insurance, card debt, the full emergency fund, investing), asks for your take-home pay, a normal month's costs, where your money is now, your emergency savings, family and dependents, insurance and how much to set aside, then shows your plan with your own numbers. Every question can be skipped, and **Later** leaves it for another time.
-- **With this laptop** (tap **I use fin.py on my laptop**): the phone syncs with `fin.py serve`, and this folder stays the master copy. This is your setup.
-  - If the app says changes wait for home Wi-Fi while you're at home, the laptop has probably got a new address from the router. Tap that line: the app searches your Wi-Fi for the same laptop and moves over to it. Or go to **Wealth → Change laptop address** and type the address `fin.py serve` shows. Either way, changes waiting on the phone are kept. Don't use **Disconnect** for this: it deletes them.
+**Kharcha** is the ledger on your phone: version 5.1, in `android5/`. It works in one of two ways, chosen on its first screen:
+- **On the phone only** (tap **Start**): the phone keeps everything itself. No laptop, account or internet needed. Three questions (take-home pay, a normal month's costs, where your money is now) and you're on the Today screen with a plan. **Explore with sample data** lets you look around before typing anything real.
+- **With this laptop** (tap **I use fin.py on my laptop**): the phone syncs with `fin.py serve`, and this folder stays the master copy.
 
-If you set things up before the guide existed, Home offers it as **Get your money plan** (it starts from the answers Kharcha already has), and the Plan tab has **Go through the guide again**.
+It has four tabs with a **+** button in the middle of the bar.
 
-It has four tabs and a **+** button. **+** opens a new entry with **Again** at the top: your most repeated entries lately (the metro ride, the lunch), one tap fills them in. Category chips have icons, and picking a category picks the account you used for it last time. After saving or deleting, a note at the bottom says what was saved.
-- **Home:** a ring shows where this month's income goes: set aside, still to set aside (striped), spent, bills still due (striped), **old dues** (grey: paid towards money you owed before you started tracking, like an old card bill), **already gone** (money the plan expected that isn't in your bank, cash or wallets) and what's **safe to spend**, with the per-day figure in the middle. Tap any part of the ring, or its row in the key, to see its exact amount, its share of your income and what it means; tap it again to go back. **What's this?** explains every part at once. Under the ring, **Today** shows what you've spent today against today's share. **Pay yourself first** fills a ring as you set money aside, lists where each part goes (with a **Move** button that fills in the transfer) and shows your streak (🔥). **Your path** draws the six base steps as icons and says what to do next. **Coming up** lists SIPs, EMIs, premiums, bills and FD maturities due in the next 30 days, each with a date tile. Tap **Paid** when one is done, or tap the row to pay a different amount, skip it or edit it. **Spending** shows your five biggest categories (and any over budget) with an icon and a bar; a budget is the tick on the bar, and the bar turns red past it. **Show all** lists the rest. Tap a category to see its entries for that month, and set or change its budget there. **Month by month** shows six months of spending as bars against your usual month (dashed line); drag across the bars to see each month's amount, and lift (or tap a bar, or use ‹ ›) to open that month. Tap a step's icon on **Your path** to open that step. Summaries use short amounts (₹5.6K, ₹2.49L, ₹4.43Cr); entries and forms keep the exact figure.
-- **Activity:** bank SMS to review at the top, already filled in. Tap **Save**, **Skip**, or the card to change anything first. Nothing goes into your ledger until you save it. Below that is every entry, with search and **All · Spent · Received · Moved** filters. Each day shows what you spent that day. Tap an entry to edit or delete it.
-- **Wealth:** net worth with the change since last month and a chart of it (touch and drag along it to see any month's figure), a **What you own** donut (equity, debt, gold, cash; tap a slice or its row for the amount), then your accounts in groups, each with an icon: cash & bank, investments (with gain), fixed deposits (with interest so far), money owed. Then your SIPs and regular payments, and your insurance. Tap an account to update an investment's value, close an FD, see its entries or add a SIP into it. **Add account, investment, FD…** is at the bottom, along with SMS settings, **Change laptop address** and **Disconnect**.
-- **Plan:** one path from **Today** to **Financial freedom**, the big goal at the end. First come the base steps, in order: a starter emergency fund (1 month of costs), your own health insurance, term insurance if someone depends on your income, clearing card debt, and the full emergency fund (6 months). Each step has its icon on the path, with a ring for how far along it is. The step to do now is a card with exactly what to do and a button for it; tap any step for why it matters and what to look out for. **About you** (top right) holds your income, costs, how much to set aside (20% or a fixed amount), family size and dependents; anything left empty comes from your entries. After the base come your goals. Financial freedom works out the amount you need to stop working by a chosen age (or tracks your own target), and the monthly investment to get there. Short-term goals (scooter, trip, emergency fund…) are the milestones along the way, in date order. Each shows a progress ring, its state (**On track**, **Needs more**, **Not started** or **Reached**) and how much a month it needs. Prices rising is taken into account. Tap any of them to change it.
-- **+** adds an entry on Home and Activity, opens the add menu on Wealth, and adds a goal on Plan.
+- **Today:** one number, what's **left to spend today**, with a bar that fills as you spend and the amount left for the rest of the month. Tap it for the month in four parts: savings, spent, bills to come and free to spend. Below it is one **Do next** card with the most useful thing to do now: a bank SMS to check, a bill due in the next 3 days, a budget that's 80% used or passed, this month's savings to move, last month's review, a repeated bill to turn into a regular payment, or the current step of your plan. Then the entries you added today. The eye icon hides every amount; the person icon opens Settings.
+- **+ (adding an entry):** a sheet with its own number pad. Type the amount (it adds: `120+80`), tap a category, and it's saved, with **Undo** for a few seconds. Or type it in words in the note box, like `120 chai` or `60 metro cash`: the number is the amount, an account name picks the account, and the rest finds the category. **Again** offers what you add repeatedly, in one tap. **Commute** always has its own tile. The account is the one you last used for that category. **Split** divides one payment across categories. **Moved** records a transfer between accounts.
+- **Entries:** every entry under its day, with what you spent that day. Search, and filter by **All · Spent · Received · Moved**. Swipe left to delete (with Undo; deleted entries wait 30 days in **Settings → Recently deleted**). Tap one to change it. **Insights** at the top opens to six months of spending as bars and each category with its bar; set a budget with the slider icon. Commute also shows its cost per working day.
+- **Plan:** **This month's money** shows how much to move to savings first and where, with a **Move** button for each part. **Your path** is the six steps in order: starter emergency fund, health insurance, term insurance, card debt, the full emergency fund, investing. The step to do now has its progress and a button; tap any step for why it comes there, what to look out for, and the money words it uses (tap a word for its meaning). **Goals** shows each goal with a ring and what it needs a month, plus financial freedom. **About you** holds the answers the plan uses. **Can I afford this?** answers from this month's free money and what a usual month leaves. **Month in review** sums up last month with one thing to try.
+- **Wealth:** net worth with a line you can drag along, a **What you own** donut, then accounts in groups. Tap an account for its entries and actions: **Check balance** (type what the bank really shows and one entry fixes the difference), **Update value** for an investment, **Close the FD**. Then what's coming up (with **Paid**), regular payments with what each costs a year, and insurance. **I lent money** and **I borrowed** record a loan to or from a person without setting up an account; it closes itself when it's paid back.
+- **Settings:** app lock (fingerprint, face or the phone's PIN), hide amounts, bill reminders, encrypted automatic backup and restore (phone-only), recently deleted, a plain-words page on your data, money words, and finding the laptop again or disconnecting.
+
+There is also a home-screen widget (what's left today, and a +) and an **Add entry** shortcut when you long-press the app icon.
 
 **The money plan** works like a careful finance person, with fixed rules and no AI or internet:
 - **Set aside first.** When income arrives, 20% (or your fixed amount) goes out before you spend. SIPs into savings count towards it. The rest of it goes down the ladder: starter emergency fund, then card debt carried past the bill, then the full emergency fund, then each goal's monthly need by date, then financial freedom.
 - **Safe to spend** = this month's income − what you set aside − what you've spent − EMIs − bills still due − old dues paid. **Old dues** are payments this month towards a debt an account already had when you added it (a card bill or a negative broker balance from before you started tracking). Payments clear that old debt first, and they don't count as setting money aside. Loans are left out because their EMIs are already counted.
-- It's never more than you really have: your bank, cash and wallet accounts (not savings pots), less card dues, bills still due and what you still have to set aside. Before your income arrives, the income you expect counts too. When this limit applies, the difference shows as **Already gone**.
+- It's never more than you really have: your bank, cash and wallet accounts (not savings pots), less card dues, bills still due and what you still have to set aside. Before your income arrives, the income you expect counts too.
 - **Targets:** health cover of ₹10 lakh for one person, ₹25 lakh for a family; term cover of about 10× a year's income plus loans; until you've tracked a month, costs are assumed to equal income.
 - It names kinds of product (savings account, sweep-in FD, liquid fund, term plan, index fund), never a particular fund or company. It's general guidance, not advice on specific products.
-- `python3 fin.py plan` shows the same plan on the laptop.
+- `python3 fin.py plan` shows the same plan on the laptop. The rules live in `fin_plan.py` and `android/src/app/fin/sms/Plan.java`, and `android/test/plan-parity/run.sh` checks that both give the same numbers.
 
 **How the numbers work**
 - An investment, FD, PPF or loan is just an account, so putting money in is a transfer (e.g. Bank → Zerodha). What you've put in is that account's balance.
 - For mutual funds, stocks and the like, update the value now and then (Wealth → tap it → **Update value**, or `python3 fin.py value Zerodha 12500`). Kharcha adds anything you put in after that date. Nothing is fetched from the internet.
 - FDs grow on their own using the rate and compounding you entered. **Close** an FD at maturity: the interest is recorded as income and the money moves to the account you pick.
-- A SIP or bill counts as paid when you tap **Paid**, or when an entry with the same accounts and amount is within 5 days of its date (say, from a bank SMS). Nothing is recorded without you.
-- Goals count the value of the accounts you link to them. SIPs into those accounts count as money going in. Financial freedom counts every investment and FD not linked to another goal. Its target pays your expenses (your average, unless you type one), rising with prices, until the age you plan for. If you already have a number in mind, type it in **Your target amount** (the total you want by then) and Kharcha tracks that instead.
+- A SIP or bill counts as paid when you tap **Paid**, or when an entry with the same accounts and amount is within 5 days of its date. Nothing is recorded without you.
+- Goals count the value of the accounts you link to them. Financial freedom counts every investment and FD not linked to another goal.
 - Every sum is the same on the laptop (`fin.py wealth`, `due`, `goals`) and in the app.
 
-**With the laptop, it works away from home.** The app keeps a copy of your finances from the last sync, and anything you add, edit or review is saved on the phone and sent to the laptop the next time you're on home Wi-Fi with `serve` running. Entries that haven't gone across yet say *not synced*. The laptop's files stay the master copy, and the app fetches a fresh copy after every sync.
+**With the laptop, it works away from home.** The app keeps a copy of your finances from the last sync. Anything you add or change is saved on the phone and sent the next time you're on home Wi-Fi with `serve` running; entries that haven't gone across say *not synced*. The line under **Today** shows when it last synced or how many changes are waiting: tap it to sync now, and to look for the laptop if its address changed. Don't use **Disconnect** for that: it deletes changes that haven't synced.
 
-**Install (one time)**
-1. Copy `android5/Kharcha.apk` to your phone, using a USB cable or by sharing the file to yourself. (For other people, the plan is Google Play: see `PLAN-release.md`.)
-2. Open it on the phone and allow installing from that source when Android asks. Android may say the app is from an unknown developer, which is expected because you built it yourself.
-3. Open **Kharcha**. Tap **I use fin.py on my laptop**, then on the laptop run `python3 fin.py serve`. In the app, type your PIN and tap **Connect**. The app finds the laptop on your Wi-Fi by itself.
-   - If it can't, tap **Enter the address myself** and type the address `serve` prints, e.g. `192.168.29.115:8000`.
+**Install**
+1. Build it (see below) or copy `android5/Kharcha.apk` to your phone.
+2. Open it on the phone and allow installing from that source when Android asks.
+3. Open **Kharcha**. For the laptop setup, tap **I use fin.py on my laptop**, run `python3 fin.py serve` on the laptop, type the PIN it shows and tap **Connect**. The app finds the laptop on your Wi-Fi; if it can't, type the address `serve` prints.
 
-**Bank SMS: share them to Kharcha.** In your messages app, long-press a bank SMS, tap **Share**, then **Kharcha**. It shows up in Activity, already filled in. Anything that isn't a bank transaction with an amount is dropped on the phone.
-- Kharcha doesn't ask for SMS access (since v4.0). Android blocks apps that read SMS when they're installed from outside Google Play, and you choose each message you share.
-- With the laptop, shared SMS are read by `fin_sms.py`. On the phone only, the app reads them itself in the same way (`SmsParse.java` is a copy of `fin_sms.py`'s rules, so both give the same drafts).
+**Bank SMS: share them to Kharcha.** In your messages app, long-press a bank SMS, tap **Share**, then **Kharcha**. It shows up as a **Do next** card on Today, already filled in: **Review** to check and save it, or **Skip**. Nothing goes into your ledger until you save it.
+- Kharcha has no SMS permission. You choose each message you share.
+- It catches UPI payments, card spends, money received, salary, refunds, ATM withdrawals and card bill payments, and skips OTPs, statements, reminders, failed payments and offers.
+- With the laptop, shared SMS are read by `fin_sms.py`. On the phone only, the app reads them the same way (`SmsParse.java` follows the same rules).
 
-**On the phone only: backups.** Everything lives only on that phone, so save a backup now and then: **Wealth → This phone → Save a backup**. You pick where it goes (Downloads, Drive or anywhere else); Kharcha never sends it anywhere itself. Home reminds you every 30 days once there are 20 entries.
-- A backup is a `.zip` of the same CSV files as this folder's `data/` (plus `kharcha-settings.json` with the currency and learned cards and shops). So it also moves data between phone and laptop: unzip a backup into `data/` to carry on with `fin.py`, or zip `data/` and use **Restore from a backup** on a phone. The laptop's `config.json` (with your PIN) is never read from a backup.
-- **Erase everything on this phone** deletes it all and goes back to the first screen.
-
-**Reminders:** after you add your first SIP, FD or policy, the app asks whether it may show notifications. If you allow it, you get at most one quiet notification a day (after 8 am) when a payment is due or overdue, a premium is due within a week, an FD matures within a week, or a policy renews within 15 days. It works from the copy on the phone, with no internet.
-
-**Day to day**
-- The app syncs when you open it, and in the background whenever you're on Wi-Fi and the laptop is running `serve`.
-- With the laptop, the grey line under each tab's title shows when it last synced, or how many changes are waiting for home Wi-Fi. Tap it to sync now.
-- A red dot on **Activity** shows how many bank SMS are waiting.
-- If the laptop refuses a change (for example an account that was created on the laptop meanwhile), Home shows it in a red box so nothing is lost silently.
-- You can still review on the phone page too; both stay in step.
-- It learns as you go:
-  - **Remember ••1234 is this account** links those card or account digits to an account.
-  - Each category you save for a shop is used the next time that shop appears.
-- `python3 fin.py inbox` lists what's waiting, from the terminal.
-
-**What it catches and skips**
-- **Catches:** UPI payments, card spends, money received, salary, refunds, ATM withdrawals (recorded as a Bank → Cash transfer) and credit card bill payments (recorded as a Bank → Credit Card transfer).
-- **Skips:** OTPs, statements, due-date reminders, upcoming mandates or autopays, failed or declined payments, and offers.
-- Drafts that look like a repeat of something already in the ledger or the inbox get a red "maybe duplicate" note, for example a card bill seen from both the bank and the card.
+**Backups (phone only).** **Settings → Automatic backup**: pick a folder once and choose a passphrase. Kharcha saves an encrypted copy there every week when you open it. **Restore from a backup** brings it back on a new phone. Without the passphrase nobody can read the file, including you. With the laptop, this folder is the master copy.
 
 **Privacy**
-- Kharcha has no SMS permission and no internet use except your own laptop. On the phone only, nothing leaves the phone unless you save a backup somewhere.
-- Shared messages without an amount, and OTPs, are dropped on the phone.
-- With the laptop, the app only talks to your laptop. Before sending anything, it checks that it's your laptop, so on another Wi-Fi it won't send to a different computer that happens to have the same address.
-- Your finances on the phone are in the app's private storage and are excluded from Android's cloud backups. **Disconnect** (laptop) or **Erase everything** (phone only) deletes them.
+- No account, no ads, no analytics. On the phone only, nothing leaves the phone unless you set up a backup folder.
+- With the laptop, the app talks only to your laptop, and checks it's the same laptop before sending anything.
+- Permissions: network (for the laptop sync), start after restart, notifications, and fingerprint for app lock. No SMS, contacts, location or storage access.
+- Your finances are in the app's private storage and are excluded from Android's cloud backups.
 
-**Rebuilding the app** after changing its code: `cd android && ./build.sh`. This needs the Android SDK in `~/Android/Sdk` and a JDK, but no internet. It signs with your key in `android/signing/`, so the new version installs over the old one.
+**Building the app:** `cd android5 && ./gradlew :app:assembleRelease`. This needs the Android SDK (path in `android5/local.properties` as `sdk.dir=…`), a JDK 21, Gradle 8.14, and a signing key in `android/signing/` (`fin.keystore` with its password in `password.txt`). Libraries are downloaded the first time; the app itself needs no internet. `android/` holds the money rules, storage and sync that the app compiles in, the older 4.5 screens, and the parity test. `PLAN-redesign.md` lists what's built, untested and still missing.
 
 ## Commands
 

@@ -1,0 +1,6 @@
+#!/bin/sh
+# Runs Gradle 8.14 for this project. Set JAVA_HOME to a JDK 21 if `java` isn't on your PATH.
+[ -z "$JAVA_HOME" ] && [ -d "$HOME/.local/share/parley-android/jdk" ] && export JAVA_HOME="$HOME/.local/share/parley-android/jdk"
+G=$(ls -d "$HOME"/.gradle/wrapper/dists/gradle-8.14-*/*/gradle-8.14/bin/gradle 2>/dev/null | head -1)
+[ -x "$G" ] || G=$(command -v gradle) || { echo "Install Gradle 8.14 (https://gradle.org/releases/) first."; exit 1; }
+exec "$G" "$@"

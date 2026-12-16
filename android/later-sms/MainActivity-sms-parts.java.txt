@@ -1,0 +1,129 @@
+// SMS-reading parts removed from MainActivity for the Play release (see PLAN-release.md, step 5).
+// Bring back only in the Play build, after Google approves the SMS exception.
+
+    private void permissionScreen() {
+        LinearLayout col = setupColumn();
+        boolean blocked = Store.askedPermission(this)
+                && !shouldShowRequestPermissionRationale(Manifest.permission.RECEIVE_SMS);
+        col.addView(flex());
+        col.addView(logo());
+        col.addView(setupTitle("Track money without typing"));
+        col.addView(setupBody(blocked
+                ? "Android blocked SMS access for this app. In App info, tap ⋮ (top right) → "
+                  + "Allow restricted settings, then Permissions → SMS → Allow."
+                : "Kharcha reads bank SMS and fills in your entries for you. Personal messages "
+                  + "and OTPs stay on your phone."));
+        TextView b = u.primary(blocked ? "Open App info" : "Allow SMS access");
+        b.setOnClickListener(v -> askSms(blocked));
+        col.addView(b);
+        TextView skip = u.link("Not now");
+        skip.setTextColor(u.muted);
+        skip.setOnClickListener(v -> { Store.setSmsSkipped(this); render(true); });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = u.dp(6);
+        col.addView(skip, lp);
+        col.addView(flex());
+    }
+
+    boolean smsBlocked() {
+        return Store.askedPermission(this) && !shouldShowRequestPermissionRationale(Manifest.permission.RECEIVE_SMS);
+    }
+
+    void askSms(boolean blocked) {
+        if (blocked) {
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", getPackageName(), null)));
+        } else {
+            Store.setAskedPermission(this);
+            requestPermissions(new String[]{Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS}, REQ_SMS);
+        }
+    }
+
+
+    boolean hasSms() {
+        return checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
+                && checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED;
+    }
+
+
+
+    void importRecent(int days) {
+        if (!hasSms()) return;
+        new Thread(() -> {
+            long since = System.currentTimeMillis() - days * 86_400_000L;
+            int found = 0;
+            try (Cursor c = getContentResolver().query(Telephony.Sms.Inbox.CONTENT_URI,
+                    new String[]{Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE},
+                    Telephony.Sms.DATE + " > ?", new String[]{Long.toString(since)},
+                    Telephony.Sms.DATE + " ASC")) {
+                while (c != null && c.moveToNext()) {
+                    String from = c.getString(0), body = c.getString(1);
+                    if (BankFilter.looksLikeTransaction(from, body) && Store.enqueue(this, from, body, c.getLong(2))) {
+                        found++;
+                    }
+                }
+            } catch (Exception e) {
+                // keep what we found
+            }
+            final int n = found;
+            h.post(() -> {
+                android.widget.Toast.makeText(this, n == 0 ? "No new bank SMS in the last " + days + " days"
+                        : "Found " + n + " bank SMS", android.widget.Toast.LENGTH_SHORT).show();
+                syncNow();
+            });
+        }).start();
+    }
+
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        if (code == REQ_NOTIFY) {
+            Reminders.schedule(this);
+            return;
+        }
+        if ("main".equals(screen)) {
+            if (hasSms()) Store.setImportOffered(this);
+            if (hasSms()) importRecent(30);
+            renderTab();
+        } else {
+            render(true);
+        }
+    }
+
+
+    /** How bank SMS get in: SMS access, or sharing them from the messages app. */
+    private void smsCard() {
+        if (hasSms()) {
+            if (Store.importOffered(this)) return;
+            LinearLayout card = u.card();
+            card.addView(u.tv("Bring in bank SMS from the last 30 days?", 15, u.text));
+            LinearLayout row = u.hrow();
+            row.setGravity(Gravity.END);
+            TextView no = u.link("Not now");
+            no.setTextColor(u.muted);
+            no.setOnClickListener(v -> { Store.setImportOffered(this); renderTab(); });
+            TextView yes = u.link("Import");
+            yes.setOnClickListener(v -> { Store.setImportOffered(this); importRecent(30); renderTab(); });
+            row.addView(no);
+            row.addView(yes);
+            card.addView(row);
+            content.addView(card);
+            return;
+        }
+        if (Store.flag(this, "sms_card_hidden")) return;
+        LinearLayout card = u.card();
+        card.addView(u.tv("No typing needed: in your messages app, long-press a bank SMS, tap Share, "
+                + "then Kharcha. It shows up here, filled in.", 15, u.text));
+        LinearLayout row = u.hrow();
+        row.setGravity(Gravity.END);
+        TextView hide = u.link("Got it");
+        hide.setTextColor(u.muted);
+        hide.setOnClickListener(v -> { Store.setFlag(this, "sms_card_hidden"); renderTab(); });
+        TextView allow = u.link("Read SMS instead");
+        allow.setOnClickListener(v -> askSms(smsBlocked()));
+        row.addView(hide);
+        row.addView(allow);
+        card.addView(row);
+        content.addView(card);
+    }
+

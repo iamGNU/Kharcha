@@ -1,0 +1,362 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@file:Suppress("DEPRECATION")
+package app.fin.sms
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.math.BigDecimal
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.util.Locale
+
+/** "120+80" → 200. Null when there's nothing to add up. */
+internal fun sum(expr: String): BigDecimal? {
+    var total = BigDecimal.ZERO
+    var any = false
+    for (part in expr.split('+')) {
+        if (part.isBlank()) continue
+        total = total.add(Ledger.parse(part) ?: return null)
+        any = true
+    }
+    return if (any) total else null
+}
+
+internal class Words(val amount: BigDecimal?, val note: String, val category: String?, val account: String?)
+
+/** "120 chai" or "auto 60 cash": the number is the amount, an account name is the account, the rest finds the category. */
+internal fun readWords(L: Ledger, text: String, type: String): Words {
+    var amount: BigDecimal? = null
+    var account: String? = null
+    val rest = ArrayList<String>()
+    for (w in text.trim().split(Regex("\\s+"))) {
+        if (w.isEmpty()) continue
+        val n = if (amount == null && w.firstOrNull()?.isDigit() == true) Ledger.parse(w.trimEnd(',', '.')) else null
+        val a = if (account == null) L.accounts.firstOrNull { !it.closed && it.name.equals(w, true) }?.name else null
+        when {
+            n != null -> amount = n
+            a != null -> account = a
+            else -> rest.add(w)
+        }
+    }
+    val note = rest.joinToString(" ")
+    var category: String? = null
+    if (note.isNotEmpty()) {
+        val cats = L.categories(type)
+        val low = note.lowercase(Locale.ROOT)
+        category = cats.firstOrNull { it.equals(note, true) }
+            ?: L.txs.filter { it.type == type && it.description.isNotEmpty() && it.description.lowercase(Locale.ROOT) == low }.maxByOrNull { it.date }?.category
+            ?: cats.firstOrNull { c -> rest.any { it.length > 2 && c.lowercase(Locale.ROOT).startsWith(it.lowercase(Locale.ROOT)) } }
+            ?: L.txs.filter { t -> t.type == type && rest.any { it.length > 2 && t.description.lowercase(Locale.ROOT).contains(it.lowercase(Locale.ROOT)) } }.maxByOrNull { it.date }?.category
+    }
+    return Words(amount, note, category, account)
+}
+
+private val STARTER = mapOf("expense" to listOf("Food", "Commute", "Groceries", "Travel", "Rent", "Bills", "Shopping", "Health", "Fun"),
+    "income" to listOf("Salary", "Freelance", "Interest", "Refund", "Gift"))
+
+@Composable
+internal fun AddSheet(m: Model, d: Draft, onClose: () -> Unit) {
+    val L = m.L
+    val edit = d.edit
+    val item = d.item
+    val fresh = edit == null && item == null && d.amount == null
+    val prefs = Store.prefs(m.ctx)
+    val kept = fresh && System.currentTimeMillis() - prefs.getLong("draft_at", 0) < 600_000
+    val haptic = LocalHapticFeedback.current
+    val focus = LocalFocusManager.current
+
+    var type by remember { mutableStateOf(edit?.type ?: if (kept) prefs.getString("draft_type", "expense")!! else d.type.ifEmpty { "expense" }) }
+    var expr by remember { mutableStateOf(edit?.let { Ledger.plain(it.amount) } ?: d.amount?.let { Ledger.plain(it) } ?: if (kept) prefs.getString("draft_expr", "")!! else "") }
+    var note by remember { mutableStateOf(edit?.description ?: if (kept) prefs.getString("draft_note", "")!! else d.note) }
+    var category by remember { mutableStateOf(edit?.category ?: item?.category ?: "") }
+    val names = remember(L) { L.accountNames() }
+    val daily = remember(L) { names.filter { n -> L.account(n)?.let { it.cls() == "cash" || it.type == "card" } == true }.ifEmpty { names } }
+    var account by remember { mutableStateOf(edit?.account ?: d.from.ifEmpty { daily.firstOrNull() ?: "" }) }
+    var picked by remember { mutableStateOf(edit != null || d.from.isNotEmpty()) }       // you chose the account yourself
+    var to by remember { mutableStateOf(edit?.to ?: d.to) }
+    var date by remember { mutableStateOf(edit?.date ?: item?.date?.ifEmpty { null } ?: m.today()) }
+    var error by remember { mutableStateOf("") }
+    var typing by remember { mutableStateOf(false) }
+    var words by remember { mutableStateOf(false) }          // the amount came from what you typed in the note
+    var all by remember { mutableStateOf(false) }
+    var naming by remember { mutableStateOf(false) }
+    var pickDate by remember { mutableStateOf(false) }
+    var split by remember { mutableStateOf(false) }
+    var remember by remember { mutableStateOf(false) }
+    val parts = remember { mutableStateListOf<Pair<String, BigDecimal>>() }
+    var saved by remember { mutableStateOf(false) }
+
+    fun accountFor(cat: String): String? = L.txs.filter { it.type == type && it.category.equals(cat, true) }.maxByOrNull { it.date + it.seq }?.account
+        ?.takeIf { names.contains(it) }
+
+    fun close() {
+        if (fresh && !saved && (expr.isNotEmpty() || note.isNotEmpty())) prefs.edit().putString("draft_expr", expr).putString("draft_note", note)
+            .putString("draft_type", type).putLong("draft_at", System.currentTimeMillis()).apply()
+        else if (fresh) prefs.edit().remove("draft_at").apply()
+        onClose()
+    }
+
+    fun save(cat: String = category) {
+        val amt = sum(expr)
+        val transfer = type == "transfer"
+        error = when {
+            split && parts.isEmpty() -> "Type an amount, then tap its category."
+            !split && (amt == null || amt.signum() <= 0) -> "Type the amount."
+            account.isEmpty() -> if (transfer) "Pick where the money came from." else "Pick an account."
+            transfer && to.isEmpty() -> "Pick where the money went."
+            transfer && to.equals(account, true) -> "From and To are the same account."
+            !transfer && !split && cat.isEmpty() -> "Pick a category."
+            else -> ""
+        }
+        if (error.isNotEmpty()) return
+        saved = true
+        if (m.buzz) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        val desc = note.trim()
+        if (split) {
+            for ((c, a) in parts) Store.addOp(m.ctx, "add", m.fields("type", type, "amount", Ledger.plain(a), "account", account, "to", "",
+                "category", L.matchCategory(c), "description", desc, "date", date), desc.ifEmpty { c })
+            m.changed()
+            m.say("Saved ${parts.size} entries · " + L.fmt(parts.fold(BigDecimal.ZERO) { x, y -> x + y.second }))
+            close(); return
+        }
+        val c = if (transfer) "" else L.matchCategory(cat)
+        val fl = m.fields("type", type, "amount", Ledger.plain(amt!!), "account", account, "to", if (transfer) to else "",
+            "category", c, "description", desc, "date", date)
+        val label = desc.ifEmpty { if (transfer) "Transfer" else c } + " " + L.fmt(amt)
+        val said = L.fmt(amt) + " · " + if (transfer) "$account → $to" else "$c · $account"
+        when {
+            item != null -> { fl.put("id", item.id).put("action", "save").put("remember", remember); m.queue("review", fl, label); m.say("Saved $said") }
+            edit != null && edit.pending() -> { Store.updateOp(m.ctx, edit.opId, fl, label); m.changed(); m.say("Updated $said") }
+            edit != null -> { Store.addOp(m.ctx, "delete", m.fields("id", edit.id), "Edit $label"); m.queue("add", fl, label); m.say("Updated $said") }
+            else -> m.undoable("add", fl, label, "Saved $said")
+        }
+        close()
+    }
+
+    fun tapCategory(c: String) {
+        val amt = sum(expr)
+        if (split) {
+            if (amt == null || amt.signum() <= 0) { error = "Type this part's amount first."; return }
+            parts.add(c to amt); expr = ""; error = ""
+            if (!picked && parts.size == 1) accountFor(c)?.let { account = it }
+            return
+        }
+        category = c
+        if (!picked) accountFor(c)?.let { account = it }
+        if (fresh && amt != null && amt.signum() > 0) save(c)        // amount, then category: that's the whole entry
+        else error = ""
+    }
+
+    ModalBottomSheet(onDismissRequest = { close() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        dragHandle = null) {
+        Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+            // ---- what kind
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (item == null) SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
+                    listOf("expense" to "Spent", "income" to "Received", "transfer" to "Moved").forEachIndexed { i, (k, label) ->
+                        SegmentedButton(type == k, { if (type != k) { type = k; category = ""; split = false; parts.clear(); error = "" } },
+                            SegmentedButtonDefaults.itemShape(i, 3), icon = {}) { Text(label) }
+                    }
+                } else Text("Bank SMS", Modifier.weight(1f).padding(start = 4.dp), fontSize = 18.sp, fontWeight = FontWeight.Medium)
+                if (edit != null) IconButton(onClick = { m.delete(edit); onClose() }) { Icon(Icons.Rounded.DeleteOutline, "Delete this entry", tint = X.muted) }
+                IconButton(onClick = { close() }) { Icon(Icons.Rounded.Close, "Close", tint = X.muted) }
+            }
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                if (item != null) Surface(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = X.soft, shape = MaterialTheme.shapes.small) {
+                    Muted(item.body, Modifier.padding(12.dp), 13)
+                }
+                // ---- amount
+                val amt = sum(expr)
+                val total = if (split) parts.fold(BigDecimal.ZERO) { x, y -> x + y.second } else null
+                Column(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(L.currency + (if (expr.isEmpty()) "0" else expr.replace("+", " + ")), fontSize = 40.sp, fontWeight = FontWeight.Light, maxLines = 1,
+                        color = if (expr.isEmpty()) X.muted else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.semantics { contentDescription = "Amount " + (amt?.let { L.fmt(it) } ?: "empty") })
+                    if (expr.contains('+') && amt != null) Muted("= " + L.fmt(amt))
+                    if (split) Muted(if (parts.isEmpty()) "Type a part's amount, tap its category. Repeat, then Save."
+                        else parts.joinToString(" + ") { it.first + " " + L.fmt(it.second) } + " = " + L.fmt(total!!), Modifier.padding(horizontal = 20.dp), 13)
+                }
+                // ---- note, which also reads "120 chai"
+                OutlinedTextField(note, { v ->
+                    note = v
+                    if (fresh && (expr.isEmpty() || words) && type != "transfer") {
+                        val w = readWords(L, v, type)
+                        if (w.amount != null) { expr = Ledger.plain(w.amount); words = true } else if (words) { expr = ""; words = false }
+                        if (words) { w.category?.let { category = it }; (w.account ?: w.category?.let { accountFor(it) })?.let { account = it } }
+                    }
+                }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).onFocusChanged { typing = it.isFocused },
+                    placeholder = { Text(if (fresh) "Note, or type it all: 120 chai" else "Note") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focus.clearFocus(); if (words && category.isNotEmpty()) { note = readWords(L, note, type).note; words = false; save() } }),
+                    shape = MaterialTheme.shapes.medium)
+
+                if (type == "transfer") {
+                    Picker("From", names, account) { account = it; picked = true }
+                    Picker("To", names, to) { to = it }
+                } else {
+                    // ---- one tap for what you add again and again
+                    val again = remember(L, type) { repeats(L, type) }
+                    if (fresh && expr.isEmpty() && note.isEmpty() && again.isNotEmpty()) {
+                        Muted("Again", Modifier.padding(start = 20.dp, top = 4.dp), 13)
+                        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (t in again) AssistChip(onClick = {
+                                expr = Ledger.plain(t.amount); note = t.description; account = t.account; picked = true; save(t.category)
+                            }, label = { Text(t.title() + " · " + L.fmt(t.amount)) }, leadingIcon = { Icon(categoryIcon(t.category), null, Modifier.size(18.dp)) })
+                        }
+                    }
+                    // ---- categories
+                    val cats = remember(L, type) {
+                        val all = (L.categories(type) + (STARTER[type] ?: emptyList())).distinctBy { it.lowercase(Locale.ROOT) }
+                        // the trip to work is an everyday entry: Commute always has a tile in the first rows
+                        val i = all.indexOfFirst { it.equals("Commute", true) }
+                        if (type == "expense" && i > 2) all.filterIndexed { j, _ -> j != i }.toMutableList().apply { add(2, all[i]) } else all
+                    }
+                    val shown = (if (all) cats else cats.take(7)).let { if (category.isNotEmpty() && it.none { c -> c.equals(category, true) }) listOf(category) + it else it }
+                    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), maxItemsInEachRow = 4) {
+                        for (c in shown) CatCell(c, categoryIcon(c), category.equals(c, true)) { tapCategory(c) }
+                        CatCell(if (all) "New" else "More", if (all) Icons.Rounded.Add else Icons.Rounded.MoreHoriz, false) { if (all) naming = true else all = true }
+                        repeat((4 - (shown.size + 1) % 4) % 4) { Spacer(Modifier.weight(1f)) }
+                    }
+                    Picker(if (type == "income") "Into" else "From", if (account.isNotEmpty() && !daily.contains(account)) listOf(account) + daily else daily, account) { account = it; picked = true }
+                }
+                // ---- when, and extras
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val today = m.today()
+                    val yest = LocalDate.now().minusDays(1).toString()
+                    FilterChip(date == today, { date = today }, { Text("Today") })
+                    FilterChip(date == yest, { date = yest }, { Text("Yesterday") })
+                    FilterChip(date != today && date != yest, { pickDate = true }, { Text(if (date != today && date != yest) dayLabel(date) else "Other day") },
+                        leadingIcon = { Icon(Icons.Rounded.CalendarToday, null, Modifier.size(16.dp)) })
+                    if (fresh && type == "expense") FilterChip(split, { split = !split; parts.clear(); error = "" }, { Text("Split") },
+                        leadingIcon = { Icon(Icons.Rounded.CallSplit, null, Modifier.size(16.dp)) })
+                }
+                if (item != null && item.last4.isNotEmpty() && !L.knownLast4.contains(item.last4)) Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Always use this account for ··${item.last4}", Modifier.weight(1f), fontSize = 14.sp)
+                    Switch(remember, { remember = it })
+                }
+                if (error.isNotEmpty()) Text(error, Modifier.padding(horizontal = 20.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.error, fontSize = 14.sp)
+            }
+            // ---- the number pad (the phone's keyboard takes over while you type a note)
+            if (!typing) Pad(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).navigationBarsPadding(), saveLabel = if (edit != null) "Update" else "Save",
+                onKey = { k ->
+                    if (m.buzz) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    words = false; error = ""
+                    expr = when (k) {
+                        "⌫" -> expr.dropLast(1)
+                        "+" -> if (expr.isEmpty() || expr.endsWith("+")) expr else "$expr+"
+                        "." -> if (expr.substringAfterLast('+').contains('.')) expr else expr + (if (expr.isEmpty() || expr.endsWith("+")) "0." else ".")
+                        else -> if (expr.substringAfterLast('+').length >= 10) expr else expr + k
+                    }
+                }, onSave = { save() })
+            else Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.End) {
+                Button(onClick = { focus.clearFocus(); if (words && category.isNotEmpty()) { note = readWords(L, note, type).note; words = false; save() } }) {
+                    Text(if (words && category.isNotEmpty()) "Save · $category" else "Done")
+                }
+            }
+        }
+    }
+    if (naming) NameDialog("New category", "Category name", onClose = { naming = false }) { category = it; naming = false; tapCategory(it) }
+    if (pickDate) {
+        val st = rememberDatePickerState(LocalDate.parse(date).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli())
+        DatePickerDialog(onDismissRequest = { pickDate = false }, confirmButton = {
+            TextButton(onClick = { st.selectedDateMillis?.let { date = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString() }; pickDate = false }) { Text("OK") }
+        }) { DatePicker(st) }
+    }
+}
+
+/** What you've added at least twice lately with the same name, amount and account. */
+internal fun repeats(L: Ledger, type: String): List<Ledger.Tx> {
+    val since = LocalDate.now().minusDays(60).toString()
+    return L.txs.filter { it.type == type && it.date >= since }
+        .groupBy { it.title().lowercase(Locale.ROOT) + "|" + it.category + "|" + it.amount.stripTrailingZeros() + "|" + it.account }
+        .filter { it.value.size >= 2 }.values.sortedWith(compareByDescending<List<Ledger.Tx>> { it.size }.thenByDescending { g -> g.maxOf { it.date } })
+        .take(5).map { g -> g.maxByOrNull { it.date }!! }.filter { t -> L.accounts.any { !it.closed && it.name == t.account } }
+}
+
+@Composable
+private fun RowScope.CatCell(name: String, icon: ImageVector, on: Boolean, onClick: () -> Unit) {
+    Column(Modifier.weight(1f).padding(4.dp).clip(MaterialTheme.shapes.medium)
+        .background(if (on) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+        .clickable(role = Role.Button, onClick = onClick).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Avatar(icon, 44.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(name, Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+            fontWeight = if (on) FontWeight.Medium else FontWeight.Normal)
+    }
+}
+
+/** A labelled row of choices that scrolls sideways. */
+@Composable
+internal fun Picker(label: String, options: List<String>, value: String, onPick: (String) -> Unit) {
+    Row(Modifier.padding(start = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Muted(label, Modifier.width(44.dp), 13)
+        val first = remember { value }          // what's already chosen leads the row, so it's never off-screen
+        val ordered = if (first.isNotEmpty() && options.any { it.equals(first, true) }) listOf(options.first { it.equals(first, true) }) + options.filter { !it.equals(first, true) } else options
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(end = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (o in ordered) FilterChip(o.equals(value, true), { onPick(o) }, { Text(o) })
+        }
+    }
+}
+
+@Composable
+internal fun Pad(modifier: Modifier = Modifier, saveLabel: String = "Save", onKey: (String) -> Unit, onSave: () -> Unit) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (row in listOf(listOf("1", "2", "3", "⌫"), listOf("4", "5", "6", "+"), listOf("7", "8", "9", "."))) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (k in row) Key(k, Modifier.weight(1f)) { onKey(k) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Key("0", Modifier.weight(1f)) { onKey("0") }
+            Key("00", Modifier.weight(1f)) { onKey("0"); onKey("0") }
+            Button(onClick = onSave, Modifier.weight(2f).height(52.dp), shape = MaterialTheme.shapes.medium) { Text(saveLabel, fontSize = 16.sp) }
+        }
+    }
+}
+
+@Composable
+private fun Key(k: String, modifier: Modifier, onClick: () -> Unit) {
+    val soft = k == "⌫" || k == "+" || k == "."
+    Box(modifier.height(52.dp).clip(MaterialTheme.shapes.medium).background(if (soft) MaterialTheme.colorScheme.surfaceVariant else X.soft.copy(alpha = 0.6f))
+        .clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = when (k) { "⌫" -> "Delete"; "+" -> "Plus"; "." -> "Point"; else -> k } },
+        contentAlignment = Alignment.Center) {
+        if (k == "⌫") Icon(Icons.Rounded.Backspace, null, Modifier.size(22.dp)) else Text(k, fontSize = 22.sp)
+    }
+}
+
+@Composable
+internal fun NameDialog(title: String, hint: String, initial: String = "", onClose: () -> Unit, onOk: (String) -> Unit) {
+    var v by remember { mutableStateOf(initial) }
+    AlertDialog(onDismissRequest = onClose, title = { Text(title) },
+        text = { OutlinedTextField(v, { v = it }, placeholder = { Text(hint) }, singleLine = true,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words)) },
+        confirmButton = { TextButton(onClick = { if (v.isNotBlank()) onOk(v.trim()) }) { Text("OK") } },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } })
+}

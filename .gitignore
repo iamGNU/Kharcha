@@ -1,0 +1,22 @@
+# Your finances and anything that identifies this install: never committed
+data/
+backups/
+config.json
+
+# Signing keys and passwords
+android/signing/
+*.keystore
+*.jks
+
+# Build output
+__pycache__/
+*.pyc
+android/build/
+android/play/
+android5/app/build/
+android5/build/
+android5/.gradle/
+android5/local.properties
+*.apk
+*.aab
+*.idsig

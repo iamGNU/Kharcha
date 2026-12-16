@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A speech bubble with a rupee-style stroke: "money from messages" -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M34,32h40a8,8 0 0 1 8,8v24a8,8 0 0 1 -8,8h-22l-12,10v-10h-6a8,8 0 0 1 -8,-8v-24a8,8 0 0 1 8,-8z" />
+    <path android:strokeColor="#1F6FEB" android:strokeWidth="4" android:strokeLineCap="round"
+        android:strokeLineJoin="round" android:fillColor="#00000000"
+        android:pathData="M45,42h18M45,49h18M48,42c9,0 9,14 0,14h-3l14,12" />
+</vector>

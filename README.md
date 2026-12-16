@@ -7,6 +7,8 @@ An offline personal finance ledger with an Android app that tells you what's saf
 - **`fin.py`**: the ledger on your computer. Everything is plain CSV files in `data/`, which you can open in LibreOffice Calc, Excel or a text editor.
 - **Kharcha (Android)**: the same ledger on your phone, either on its own or synced with `fin.py` over your home Wi-Fi.
 
+**[Download Kharcha for Android](https://github.com/iamGNU/Kharcha/releases/latest/download/Kharcha.apk)** (Android 10 or newer) · [all versions](https://github.com/iamGNU/Kharcha/releases)
+
 ![Today, adding an entry, Plan and Wealth](docs/screens.png)
 
 *Screens show sample data.*
@@ -104,7 +106,7 @@ There is also a home-screen widget (what's left today, and a +) and an **Add ent
 **With the laptop, it works away from home.** The app keeps a copy of your finances from the last sync. Anything you add or change is saved on the phone and sent the next time you're on home Wi-Fi with `serve` running; entries that haven't gone across say *not synced*. The line under **Today** shows when it last synced or how many changes are waiting: tap it to sync now, and to look for the laptop if its address changed. Don't use **Disconnect** for that: it deletes changes that haven't synced.
 
 **Install**
-1. Build it (see below) or copy `android5/Kharcha.apk` to your phone.
+1. On your phone, download [Kharcha.apk](https://github.com/iamGNU/Kharcha/releases/latest/download/Kharcha.apk), or build it yourself (see below).
 2. Open it on the phone and allow installing from that source when Android asks.
 3. Open **Kharcha**. For the laptop setup, tap **I use fin.py on my laptop**, run `python3 fin.py serve` on the laptop, type the PIN it shows and tap **Connect**. The app finds the laptop on your Wi-Fi; if it can't, type the address `serve` prints.
 

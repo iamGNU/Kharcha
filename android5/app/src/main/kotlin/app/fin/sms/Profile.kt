@@ -31,9 +31,12 @@ import androidx.compose.ui.unit.sp
 import java.text.DateFormat
 import java.util.Date
 
-internal const val VERSION = "5.1"
+internal const val VERSION = "5.3"
 
 internal val WHATS_NEW = listOf(
+    "A new app icon: the \"left to spend\" ring around a rupee sign, now with a green end.",
+    "Undo works after swiping an entry away, and now also after changing an entry or saving a split one. The Undo note stays a little longer.",
+    "Done closes the keyboard and brings back the number pad. When the entry is complete, Save sits right next to it.",
     "Commute has its own tile when you add an entry, and its own line in Insights with the cost per working day.",
     "Today shows one number: what's left to spend today.",
     "One \"Do next\" card with the most useful thing to do now.",

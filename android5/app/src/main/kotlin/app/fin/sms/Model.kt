@@ -10,6 +10,9 @@ import org.json.JSONObject
 import java.math.BigDecimal
 import java.time.LocalDate
 
+/** How long a note with Undo stays. */
+internal const val UNDO_MS = 8000L
+
 /** A short note at the bottom, with an optional Undo. */
 internal class Note(val text: String, val undo: (() -> Unit)? = null, val id: Long = System.nanoTime())
 
@@ -79,24 +82,79 @@ internal class Model(val ctx: Context) {
     }
 
     fun changed(sync: Boolean = true) {
+        if (holding()) { reload(); return }        // an Undo is on screen: saved for good (and sent) when it goes
         Local.commit(ctx)
         reload()
         if (sync) { SyncJob.scheduleNow(ctx); syncNow(false) }
     }
 
+    /** True while a note with Undo is showing. Nothing is saved for good or sent to the laptop until it goes. */
+    fun holding(): Boolean = note?.undo != null
+
     /** A change you can take back for a few seconds. It shows at once and is saved for good when the note goes. */
-    fun undoable(kind: String, f: JSONObject, label: String, said: String, redo: (() -> Unit)? = null) {
-        val id = Store.addOp(ctx, kind, f, label)
+    fun undoable(kind: String, f: JSONObject, label: String, said: String, redo: (() -> Unit)? = null, after: (() -> Unit)? = null) =
+        offer(said, setOf(Store.addOp(ctx, kind, f, label)), redo, after)
+
+    /** Several entries saved together (a split payment): Undo takes them all back. */
+    fun undoableAll(adds: List<Pair<JSONObject, String>>, said: String) =
+        offer(said, adds.map { (f, label) -> Store.addOp(ctx, "add", f, label) }.toSet(), null, null)
+
+    /** Changing an entry. One that's already saved becomes delete + add; one still waiting on the phone is changed in place. */
+    fun undoableEdit(t: Ledger.Tx, f: JSONObject, label: String, said: String) {
+        val opId = t.opId
+        if (t.pending() && opId != null) {
+            val before = pendingFields(opId)
+            Store.updateOp(ctx, opId, f, label)
+            reload()
+            show(Note(said, undo = {
+                if (before != null && pendingFields(opId) != null) { Store.updateOp(ctx, opId, before, t.title()); reload(); say("Undone") }
+                else say("Too late to undo. Open the entry to change it.")
+            }))
+        } else offer(said, linkedSetOf(Store.addOp(ctx, "delete", fields("id", t.id), "Edit $label"), Store.addOp(ctx, "add", f, label)), null, null)
+    }
+
+    /** Shows the note with Undo; the changes are saved for good (and sent to the laptop) when it goes. */
+    private fun offer(said: String, ids: Set<String>, redo: (() -> Unit)?, after: (() -> Unit)?) {
         reload()
-        val n = Note(said, undo = {
-            val ops = Store.ops(ctx)
-            val still = (0 until ops.length()).any { ops.optJSONObject(it)?.optString("op_id") == id }
-            if (still) { Store.removeOps(ctx, setOf(id)); reload(); say("Undone") }
-            else if (redo != null) { redo(); say("Undone") }
-            else say("Too late to undo. Open the entry to delete it.")
-        })
+        show(Note(said, undo = {
+            val pending = pendingIds()
+            if (pending.containsAll(ids)) { Store.removeOps(ctx, ids); reload(); after?.invoke(); say("Undone") }
+            else if (redo != null) { redo(); after?.invoke(); say("Undone") }
+            else say("Too late to undo. Open the entry to change it.")
+        }))
+    }
+
+    private fun show(n: Note) {
         note = n
-        h.postDelayed({ if (note === n) note = null; changed() }, 5000)
+        // a newer note with Undo saves everything when it goes; otherwise this one does
+        h.postDelayed({ if (note === n) note = null; if (!holding()) changed() }, UNDO_MS)
+    }
+
+    /** Taps Undo once: a second tap on the same note does nothing. */
+    fun undo(n: Note) {
+        if (note !== n) return
+        note = null
+        n.undo?.invoke()
+    }
+
+    private fun pendingIds(): Set<String> {
+        val ops = Store.ops(ctx)
+        return (0 until ops.length()).mapNotNull { ops.optJSONObject(it)?.optString("op_id") }.toSet()
+    }
+
+    private fun pendingFields(opId: String): JSONObject? {
+        val ops = Store.ops(ctx)
+        for (i in 0 until ops.length()) {
+            val o = ops.optJSONObject(i) ?: continue
+            if (o.optString("op_id") == opId) return o.optJSONObject("fields")?.let { JSONObject(it.toString()) }
+        }
+        return null
+    }
+
+    /** True when this saved entry already has a delete waiting (so it can't be deleted twice). */
+    private fun deleting(id: String): Boolean {
+        val ops = Store.ops(ctx)
+        return (0 until ops.length()).any { i -> ops.optJSONObject(i)?.let { it.optString("kind") == "delete" && it.optJSONObject("fields")?.optString("id") == id } == true }
     }
 
     fun say(text: String) {
@@ -119,6 +177,21 @@ internal class Model(val ctx: Context) {
         Store.prefs(ctx).edit().putString("trash", keep.toString()).apply()
     }
 
+    /** An undone delete: the entry is back, so it leaves Recently deleted. */
+    private fun untrash(f: JSONObject) {
+        val all = trash()
+        for (i in all.length() - 1 downTo 0) {
+            val o = all.optJSONObject(i) ?: continue
+            val same = JSONObject(o.toString()).apply { remove("deleted") }.toString() == f.toString()
+            if (same) {
+                val keep = org.json.JSONArray()
+                for (j in 0 until all.length()) if (j != i) keep.put(all.get(j))
+                Store.prefs(ctx).edit().putString("trash", keep.toString()).apply()
+                return
+            }
+        }
+    }
+
     fun restore(i: Int) {
         val all = trash()
         val f = all.optJSONObject(i) ?: return
@@ -134,15 +207,14 @@ internal class Model(val ctx: Context) {
         val said = "Deleted " + L.fmt(t.amount) + " · " + t.title()
         val again = fields("type", t.type, "amount", Ledger.plain(t.amount), "account", t.account, "to", t.to,
             "category", if (t.type == "transfer") "" else t.category, "description", t.description, "date", t.date)
+        if (!t.pending() && deleting(t.id)) return
         toTrash(again)
         if (t.pending()) {
             Store.removeOps(ctx, setOf(t.opId))
             reload()
-            val n = Note(said, undo = { queue("add", again, t.title()); say("Undone") })
-            note = n
-            h.postDelayed({ if (note === n) note = null }, 5000)
+            show(Note(said, undo = { queue("add", again, t.title()); untrash(again); say("Undone") }))
         } else {
-            undoable("delete", fields("id", t.id), "Delete " + t.title(), said) { queue("add", again, t.title()) }
+            undoable("delete", fields("id", t.id), "Delete " + t.title(), said, redo = { queue("add", again, t.title()) }, after = { untrash(again) })
         }
     }
 

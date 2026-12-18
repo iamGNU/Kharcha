@@ -74,7 +74,10 @@ internal fun Entries(m: Model) {
                     }
                 }
                 items(txs, key = { (it.opId ?: it.id) + "|" + it.seq }) { t ->
-                    val st = rememberSwipeToDismissBoxState()
+                    // not rememberSwipeToDismissBoxState(): that one is saved per row, so a row brought back by Undo came back
+                    // still swiped away and was deleted again at once
+                    val threshold = SwipeToDismissBoxDefaults.positionalThreshold
+                    val st = remember { SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, threshold) }
                     LaunchedEffect(st.currentValue) { if (st.currentValue == SwipeToDismissBoxValue.EndToStart) m.delete(t) }
                     SwipeToDismissBox(st, enableDismissFromStartToEnd = false, modifier = Modifier.animateItem(), backgroundContent = {
                         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.error.copy(alpha = 0.12f)).padding(end = 24.dp), contentAlignment = Alignment.CenterEnd) {

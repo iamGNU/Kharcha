@@ -89,9 +89,9 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (Store.phoneOnly(this)) Local.commit(this)
+        if (Store.phoneOnly(this) && !m.holding()) Local.commit(this)      // not while an Undo is on screen
         m.reload()
-        if (Store.paired(this)) { SyncJob.schedulePeriodic(this); m.syncNow(false) }
+        if (Store.paired(this)) { SyncJob.schedulePeriodic(this); if (!m.holding()) m.syncNow(false) }
         if (Store.paired(this) || Store.phoneOnly(this)) Reminders.schedule(this)
     }
 
@@ -163,7 +163,7 @@ internal fun Main(m: Model) {
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(n?.text ?: "", Modifier.weight(1f).padding(vertical = 14.dp), color = MaterialTheme.colorScheme.inverseOnSurface, fontSize = 14.sp)
-                    if (n?.undo != null) TextButton(onClick = { n.undo.invoke() }) { Text("Undo", color = MaterialTheme.colorScheme.inversePrimary) }
+                    if (n?.undo != null) TextButton(onClick = { m.undo(n) }) { Text("Undo", color = MaterialTheme.colorScheme.inversePrimary) }
                 }
             }
         }

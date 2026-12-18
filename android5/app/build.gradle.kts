@@ -16,8 +16,8 @@ android {
         applicationId = "app.fin.sms"
         minSdk = 29
         targetSdk = 36
-        versionCode = 13
-        versionName = "5.1"
+        versionCode = 15
+        versionName = "5.3"
     }
     signingConfigs {
         create("fin") {

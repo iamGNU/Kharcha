@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -93,7 +94,6 @@ internal fun AddSheet(m: Model, d: Draft, onClose: () -> Unit) {
     val prefs = Store.prefs(m.ctx)
     val kept = fresh && System.currentTimeMillis() - prefs.getLong("draft_at", 0) < 600_000
     val haptic = LocalHapticFeedback.current
-    val focus = LocalFocusManager.current
 
     var type by remember { mutableStateOf(edit?.type ?: if (kept) prefs.getString("draft_type", "expense")!! else d.type.ifEmpty { "expense" }) }
     var expr by remember { mutableStateOf(edit?.let { Ledger.plain(it.amount) } ?: d.amount?.let { Ledger.plain(it) } ?: if (kept) prefs.getString("draft_expr", "")!! else "") }
@@ -141,12 +141,13 @@ internal fun AddSheet(m: Model, d: Draft, onClose: () -> Unit) {
         if (error.isNotEmpty()) return
         saved = true
         if (m.buzz) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        val desc = note.trim()
+        // "120 chai" typed in the note: the note keeps "chai", the 120 is the amount
+        val typed = if (fresh && !split && amt != null) readWords(L, note, type).takeIf { it.amount != null && it.amount.compareTo(amt) == 0 } else null
+        val desc = (typed?.note ?: note).trim()
         if (split) {
-            for ((c, a) in parts) Store.addOp(m.ctx, "add", m.fields("type", type, "amount", Ledger.plain(a), "account", account, "to", "",
-                "category", L.matchCategory(c), "description", desc, "date", date), desc.ifEmpty { c })
-            m.changed()
-            m.say("Saved ${parts.size} entries · " + L.fmt(parts.fold(BigDecimal.ZERO) { x, y -> x + y.second }))
+            m.undoableAll(parts.map { (c, a) -> m.fields("type", type, "amount", Ledger.plain(a), "account", account, "to", "",
+                "category", L.matchCategory(c), "description", desc, "date", date) to desc.ifEmpty { c } },
+                "Saved ${parts.size} entries · " + L.fmt(parts.fold(BigDecimal.ZERO) { x, y -> x + y.second }))
             close(); return
         }
         val c = if (transfer) "" else L.matchCategory(cat)
@@ -156,8 +157,7 @@ internal fun AddSheet(m: Model, d: Draft, onClose: () -> Unit) {
         val said = L.fmt(amt) + " · " + if (transfer) "$account → $to" else "$c · $account"
         when {
             item != null -> { fl.put("id", item.id).put("action", "save").put("remember", remember); m.queue("review", fl, label); m.say("Saved $said") }
-            edit != null && edit.pending() -> { Store.updateOp(m.ctx, edit.opId, fl, label); m.changed(); m.say("Updated $said") }
-            edit != null -> { Store.addOp(m.ctx, "delete", m.fields("id", edit.id), "Edit $label"); m.queue("add", fl, label); m.say("Updated $said") }
+            edit != null -> m.undoableEdit(edit, fl, label, "Updated $said")
             else -> m.undoable("add", fl, label, "Saved $said")
         }
         close()
@@ -179,6 +179,22 @@ internal fun AddSheet(m: Model, d: Draft, onClose: () -> Unit) {
 
     ModalBottomSheet(onDismissRequest = { close() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         dragHandle = null) {
+        // the sheet is its own window: its focus and keyboard are the ones to close, not the screen's behind it
+        val focus = LocalFocusManager.current
+        val keyboard = LocalSoftwareKeyboardController.current
+        fun doneTyping() { keyboard?.hide(); focus.clearFocus(force = true) }
+        val amt0 = sum(expr)
+        val ready = when {
+            split -> parts.isNotEmpty() && expr.isEmpty()
+            type == "transfer" -> amt0 != null && amt0.signum() > 0 && account.isNotEmpty() && to.isNotEmpty() && !to.equals(account, true)
+            else -> amt0 != null && amt0.signum() > 0 && account.isNotEmpty() && category.isNotEmpty()
+        }
+        fun finish() {        // the keyboard's Done key, or Save next to Done: save when the entry is complete, else just close the keyboard
+            if (ready) { doneTyping(); save() } else doneTyping()
+        }
+        // the keyboard closed with Back: bring the number pad back
+        val ime = WindowInsets.isImeVisible
+        LaunchedEffect(ime) { if (!ime && typing) focus.clearFocus(force = true) }
         Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
             // ---- what kind
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -217,7 +233,7 @@ internal fun AddSheet(m: Model, d: Draft, onClose: () -> Unit) {
                 }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).onFocusChanged { typing = it.isFocused },
                     placeholder = { Text(if (fresh) "Note, or type it all: 120 chai" else "Note") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { focus.clearFocus(); if (words && category.isNotEmpty()) { note = readWords(L, note, type).note; words = false; save() } }),
+                    keyboardActions = KeyboardActions(onDone = { finish() }),
                     shape = MaterialTheme.shapes.medium)
 
                 if (type == "transfer") {
@@ -278,10 +294,14 @@ internal fun AddSheet(m: Model, d: Draft, onClose: () -> Unit) {
                         else -> if (expr.substringAfterLast('+').length >= 10) expr else expr + k
                     }
                 }, onSave = { save() })
-            else Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.End) {
-                Button(onClick = { focus.clearFocus(); if (words && category.isNotEmpty()) { note = readWords(L, note, type).note; words = false; save() } }) {
-                    Text(if (words && category.isNotEmpty()) "Save · $category" else "Done")
-                }
+            else Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically) {
+                if (ready) {
+                    TextButton(onClick = { doneTyping() }) { Text("Done") }
+                    Button(onClick = { finish() }) {
+                        Text(when { edit != null -> "Update"; type == "transfer" || split -> "Save"; else -> "Save · ${L.matchCategory(category)}" })
+                    }
+                } else Button(onClick = { doneTyping() }) { Text("Done") }
             }
         }
     }

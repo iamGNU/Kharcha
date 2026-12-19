@@ -230,15 +230,16 @@ internal fun AddSheet(m: Model, d: Draft, onClose: () -> Unit) {
                 // ---- amount
                 val amt = sum(expr)
                 val total = if (split) parts.fold(BigDecimal.ZERO) { x, y -> x + y.second } else null
-                Column(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    // tap the amount to type it on the number pad, also while you're typing a note
+                // the whole amount area, not just its digits: a tap there while you're typing a note brings the number pad back
+                Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Type the amount") { if (typing) doneTyping() }.padding(top = 10.dp, bottom = 6.dp)
+                    .heightIn(min = 64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(L.currency + (if (expr.isEmpty()) "0" else expr.replace("+", " + ")), fontSize = 40.sp, fontWeight = FontWeight.Light, maxLines = 1,
                         color = if (expr.isEmpty()) X.muted else MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.clip(MaterialTheme.shapes.small)
                             .background(if (replace && expr.isNotEmpty() && !typing) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent)
-                            .clickable(onClickLabel = "Type the amount") { if (typing) doneTyping() }
                             .padding(horizontal = 12.dp)
                             .semantics { contentDescription = "Amount " + (amt?.let { L.fmt(it) } ?: "empty") })
+                    if (typing) Muted("Tap here for the number pad", size = 12)
                     if (expr.contains('+') && amt != null) Muted("= " + L.fmt(amt))
                     if (split) Muted(if (parts.isEmpty()) "Type a part's amount, tap its category. Repeat, then Save."
                         else parts.joinToString(" + ") { it.first + " " + L.fmt(it.second) } + " = " + L.fmt(total!!), Modifier.padding(horizontal = 20.dp), 13)

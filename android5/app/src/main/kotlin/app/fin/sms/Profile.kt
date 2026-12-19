@@ -31,24 +31,59 @@ import androidx.compose.ui.unit.sp
 import java.text.DateFormat
 import java.util.Date
 
-internal const val VERSION = "5.4"
+internal const val VERSION = "5.5"
 
-internal val WHATS_NEW = listOf(
-    "After typing a note, tap the amount to get the number pad back. Done and closing the keyboard bring it back too, also in Moved.",
-    "Changing an entry: the amount shows selected, so the first number you type replaces it.",
-    "A new app icon: the \"left to spend\" ring around a rupee sign, now with a green end.",
-    "Undo works after swiping an entry away, and now also after changing an entry or saving a split one. The Undo note stays a little longer.",
-    "Done closes the keyboard and brings back the number pad. When the entry is complete, Save sits right next to it.",
-    "Commute has its own tile when you add an entry, and its own line in Insights with the cost per working day.",
-    "Today shows one number: what's left to spend today.",
-    "One \"Do next\" card with the most useful thing to do now.",
-    "A new way to add: type the amount, tap a category, done. Or type it in words, like \"120 chai\".",
-    "Undo instead of \"Are you sure?\", and deleted entries are kept for 30 days.",
-    "Check balance fixes an account that has drifted, in one step.",
-    "\"I lent money\" and \"I borrowed\" without setting up accounts.",
-    "Can I afford this? and a month in review, on the Plan tab.",
-    "App lock, hide amounts, and encrypted automatic backups.",
+/** What changed in each version, newest first. After an update, Today shows only the versions since the one you last saw. */
+internal val RELEASES = listOf(
+    "5.5" to listOf(
+        "While you type a note, tap anywhere in the amount area to get the number pad back.",
+        "After an update, this note shows only what's new since your last version, and closes with Got it.",
+    ),
+    "5.4" to listOf(
+        "After typing a note, tap the amount to get the number pad back. Done and closing the keyboard bring it back too, also in Moved.",
+        "Changing an entry: the amount shows selected, so the first number you type replaces it.",
+    ),
+    "5.3" to listOf(
+        "A new app icon: the \"left to spend\" ring around a rupee sign, now with a green end.",
+    ),
+    "5.2" to listOf(
+        "Undo works after swiping an entry away, and now also after changing an entry or saving a split one. The Undo note stays a little longer.",
+        "Done closes the keyboard and brings back the number pad. When the entry is complete, Save sits right next to it.",
+    ),
+    "5.1" to listOf(
+        "Commute has its own tile when you add an entry, and its own line in Insights with the cost per working day.",
+    ),
+    "5.0" to listOf(
+        "Today shows one number: what's left to spend today.",
+        "One \"Do next\" card with the most useful thing to do now.",
+        "A new way to add: type the amount, tap a category, done. Or type it in words, like \"120 chai\".",
+        "Undo instead of \"Are you sure?\", and deleted entries are kept for 30 days.",
+        "Check balance fixes an account that has drifted, in one step.",
+        "\"I lent money\" and \"I borrowed\" without setting up accounts.",
+        "Can I afford this? and a month in review, on the Plan tab.",
+        "App lock, hide amounts, and encrypted automatic backups.",
+    ),
 )
+
+/** True when version [a] comes after [b]: "5.10" is after "5.9". */
+internal fun newer(a: String, b: String): Boolean {
+    val x = a.split('.').map { it.toIntOrNull() ?: 0 }; val y = b.split('.').map { it.toIntOrNull() ?: 0 }
+    for (i in 0 until maxOf(x.size, y.size)) { val d = x.getOrElse(i) { 0 } - y.getOrElse(i) { 0 }; if (d != 0) return d > 0 }
+    return false
+}
+
+/** The changes since version [seen]. With none seen yet (or an unknown one), just this version's. */
+internal fun changesSince(seen: String): List<Pair<String, List<String>>> =
+    if (seen.isEmpty() || RELEASES.none { it.first == seen }) RELEASES.take(1) else RELEASES.filter { newer(it.first, seen) }
+
+/** The list of changes, with a heading for each version when there's more than one. */
+@Composable
+internal fun Changes(list: List<Pair<String, List<String>>>) {
+    for ((v, items) in list) {
+        if (list.size > 1) Text("Version $v", Modifier.padding(top = 6.dp), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = X.muted)
+        for (t in items) Row { Icon(Icons.Rounded.Check, null, Modifier.padding(end = 10.dp).size(20.dp), tint = X.good); Text(t, fontSize = 15.sp, lineHeight = 22.sp) }
+    }
+}
 
 @Composable
 internal fun Profile(m: Model, onClose: () -> Unit) {
@@ -118,8 +153,9 @@ internal fun Profile(m: Model, onClose: () -> Unit) {
                 "If the app crashes, nothing is sent anywhere."))
                 Row { Text("•", Modifier.width(18.dp), color = X.muted); Text(t, fontSize = 15.sp, lineHeight = 22.sp) }
         }
-        "new" -> Sheet("What's new in $VERSION", { page = "" }) {
-            for (t in WHATS_NEW) Row { Icon(Icons.Rounded.Check, null, Modifier.padding(end = 10.dp).size(20.dp), tint = X.good); Text(t, fontSize = 15.sp, lineHeight = 22.sp) }
+        "new" -> Sheet("What's new", { page = "" }) {
+            Changes(RELEASES)
+            Button(onClick = { page = "" }, Modifier.fillMaxWidth().padding(top = 8.dp).height(50.dp), shape = MaterialTheme.shapes.medium) { Text("Close") }
         }
         "words" -> Sheet("Money words", { page = "" }) {
             for ((w, meaning) in MEANINGS) Column { Text(w, fontWeight = FontWeight.Medium, fontSize = 16.sp); Text(meaning, fontSize = 15.sp, lineHeight = 22.sp, color = X.muted) }

@@ -35,7 +35,9 @@ internal fun Today(m: Model, onProfile: () -> Unit) {
     var breakdown by remember { mutableStateOf(false) }
     var review by remember { mutableStateOf(false) }
     val prefs = Store.prefs(m.ctx)
-    var fresh by remember { mutableStateOf(prefs.getString("seen_version", "") != VERSION && (L.loaded && L.txs.isNotEmpty())) }
+    // after an update: what changed since the version you last saw (not the whole history)
+    val news = remember { val seen = prefs.getString("seen_version", "") ?: ""; if (seen == VERSION) emptyList() else changesSince(seen) }
+    var fresh by remember { mutableStateOf(news.isNotEmpty() && L.loaded && L.txs.isNotEmpty()) }
     LaunchedEffect(Unit) {
         if (L.txs.isEmpty()) prefs.edit().putString("seen_version", VERSION).apply()
         if (Store.phoneOnly(m.ctx) && Vault.on(m.ctx) && System.currentTimeMillis() - Vault.last(m.ctx) > Vault.WEEK) Thread { Vault.backup(m.ctx) }.start()
@@ -73,9 +75,13 @@ internal fun Today(m: Model, onProfile: () -> Unit) {
     }
     if (breakdown && p != null) Breakdown(m, p) { breakdown = false }
     if (review) Review(m) { review = false }
-    if (p != null) Milestones(m, p)
-    if (fresh) Sheet("What's new", { fresh = false; prefs.edit().putString("seen_version", VERSION).apply() }) {
-        for (t in WHATS_NEW) Row { Icon(Icons.Rounded.Check, null, Modifier.padding(end = 10.dp).size(20.dp), tint = X.good); Text(t, fontSize = 15.sp, lineHeight = 22.sp) }
+    if (p != null && !fresh) Milestones(m, p)          // one thing at a time: a milestone waits for the update note
+    if (fresh) {
+        val gotIt = { fresh = false; prefs.edit().putString("seen_version", VERSION).apply() }
+        Sheet(if (news.size == 1) "What's new in ${news[0].first}" else "What's new", gotIt) {
+            Changes(news)
+            Button(onClick = gotIt, Modifier.fillMaxWidth().padding(top = 8.dp).height(50.dp), shape = MaterialTheme.shapes.medium) { Text("Got it") }
+        }
     }
 }
 

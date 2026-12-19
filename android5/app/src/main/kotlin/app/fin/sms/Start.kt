@@ -82,7 +82,14 @@ internal fun Connect(m: Model) {
                 val err = if (server == null) "Couldn't find your laptop on this Wi-Fi. Check fin.py serve is running, or type its address."
                 else Api.pair(m.ctx, server, pin, Build.MANUFACTURER + " " + Build.MODEL)
                 if (err == null) Api.sync(m.ctx, true, false)
-                h.post { busy = false; if (err != null) error = err else { m.reload(); SyncJob.schedulePeriodic(m.ctx) } }
+                h.post {
+                    busy = false
+                    if (err != null) error = err
+                    else {      // just connected: nothing is "new" yet, so no update note
+                        Store.prefs(m.ctx).edit().putString("seen_version", VERSION).apply()
+                        m.reload(); SyncJob.schedulePeriodic(m.ctx)
+                    }
+                }
             }.start()
         }, modifier = Modifier.fillMaxWidth().height(54.dp), shape = MaterialTheme.shapes.medium) { Text(if (busy) "Connecting…" else "Connect", fontSize = 17.sp) }
     }

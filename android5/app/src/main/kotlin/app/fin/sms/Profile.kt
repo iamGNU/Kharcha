@@ -31,9 +31,11 @@ import androidx.compose.ui.unit.sp
 import java.text.DateFormat
 import java.util.Date
 
-internal const val VERSION = "5.3"
+internal const val VERSION = "5.4"
 
 internal val WHATS_NEW = listOf(
+    "After typing a note, tap the amount to get the number pad back. Done and closing the keyboard bring it back too, also in Moved.",
+    "Changing an entry: the amount shows selected, so the first number you type replaces it.",
     "A new app icon: the \"left to spend\" ring around a rupee sign, now with a green end.",
     "Undo works after swiping an entry away, and now also after changing an entry or saving a split one. The Undo note stays a little longer.",
     "Done closes the keyboard and brings back the number pad. When the entry is complete, Save sits right next to it.",

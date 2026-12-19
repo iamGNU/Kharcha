@@ -5,6 +5,8 @@ package app.fin.sms
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -106,7 +108,14 @@ internal fun AddSheet(m: Model, d: Draft, onClose: () -> Unit) {
     var to by remember { mutableStateOf(edit?.to ?: d.to) }
     var date by remember { mutableStateOf(edit?.date ?: item?.date?.ifEmpty { null } ?: m.today()) }
     var error by remember { mutableStateOf("") }
-    var typing by remember { mutableStateOf(false) }
+    // The number pad shows unless you're typing a note. It doesn't rely on the note losing focus, which some phones
+    // keep after the keyboard goes: Done, closing the keyboard, or a tap on the amount bring the pad back regardless.
+    var noteFocused by remember { mutableStateOf(false) }
+    var padWanted by remember { mutableStateOf(true) }
+    val typing = noteFocused && !padWanted
+    // an amount that was already there (changing an entry, or one filled in for you) shows selected:
+    // the first number you type replaces it instead of going on the end
+    var replace by remember { mutableStateOf(edit != null || d.amount != null) }
     var words by remember { mutableStateOf(false) }          // the amount came from what you typed in the note
     var all by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf(false) }
@@ -182,7 +191,7 @@ internal fun AddSheet(m: Model, d: Draft, onClose: () -> Unit) {
         // the sheet is its own window: its focus and keyboard are the ones to close, not the screen's behind it
         val focus = LocalFocusManager.current
         val keyboard = LocalSoftwareKeyboardController.current
-        fun doneTyping() { keyboard?.hide(); focus.clearFocus(force = true) }
+        fun doneTyping() { padWanted = true; keyboard?.hide(); focus.clearFocus(force = true) }
         val amt0 = sum(expr)
         val ready = when {
             split -> parts.isNotEmpty() && expr.isEmpty()
@@ -192,9 +201,16 @@ internal fun AddSheet(m: Model, d: Draft, onClose: () -> Unit) {
         fun finish() {        // the keyboard's Done key, or Save next to Done: save when the entry is complete, else just close the keyboard
             if (ready) { doneTyping(); save() } else doneTyping()
         }
-        // the keyboard closed with Back: bring the number pad back
+        // the keyboard came up for the note: hide the pad. It went away (Back, or its own hide key): bring the pad back
         val ime = WindowInsets.isImeVisible
-        LaunchedEffect(ime) { if (!ime && typing) focus.clearFocus(force = true) }
+        LaunchedEffect(ime) {
+            if (ime && noteFocused) padWanted = false
+            else if (!ime && !padWanted) doneTyping()
+        }
+        val noteTaps = remember { MutableInteractionSource() }
+        LaunchedEffect(noteTaps) {          // a tap on the note types again, even if it kept its focus
+            noteTaps.interactions.collect { if (it is PressInteraction.Release) { padWanted = false; keyboard?.show() } }
+        }
         Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
             // ---- what kind
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -215,9 +231,14 @@ internal fun AddSheet(m: Model, d: Draft, onClose: () -> Unit) {
                 val amt = sum(expr)
                 val total = if (split) parts.fold(BigDecimal.ZERO) { x, y -> x + y.second } else null
                 Column(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    // tap the amount to type it on the number pad, also while you're typing a note
                     Text(L.currency + (if (expr.isEmpty()) "0" else expr.replace("+", " + ")), fontSize = 40.sp, fontWeight = FontWeight.Light, maxLines = 1,
                         color = if (expr.isEmpty()) X.muted else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.semantics { contentDescription = "Amount " + (amt?.let { L.fmt(it) } ?: "empty") })
+                        modifier = Modifier.clip(MaterialTheme.shapes.small)
+                            .background(if (replace && expr.isNotEmpty() && !typing) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+                            .clickable(onClickLabel = "Type the amount") { if (typing) doneTyping() }
+                            .padding(horizontal = 12.dp)
+                            .semantics { contentDescription = "Amount " + (amt?.let { L.fmt(it) } ?: "empty") })
                     if (expr.contains('+') && amt != null) Muted("= " + L.fmt(amt))
                     if (split) Muted(if (parts.isEmpty()) "Type a part's amount, tap its category. Repeat, then Save."
                         else parts.joinToString(" + ") { it.first + " " + L.fmt(it.second) } + " = " + L.fmt(total!!), Modifier.padding(horizontal = 20.dp), 13)
@@ -230,7 +251,9 @@ internal fun AddSheet(m: Model, d: Draft, onClose: () -> Unit) {
                         if (w.amount != null) { expr = Ledger.plain(w.amount); words = true } else if (words) { expr = ""; words = false }
                         if (words) { w.category?.let { category = it }; (w.account ?: w.category?.let { accountFor(it) })?.let { account = it } }
                     }
-                }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).onFocusChanged { typing = it.isFocused },
+                }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                    .onFocusChanged { noteFocused = it.isFocused; if (it.isFocused) padWanted = false },
+                    interactionSource = noteTaps,
                     placeholder = { Text(if (fresh) "Note, or type it all: 120 chai" else "Note") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { finish() }),
@@ -287,6 +310,8 @@ internal fun AddSheet(m: Model, d: Draft, onClose: () -> Unit) {
                 onKey = { k ->
                     if (m.buzz) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     words = false; error = ""
+                    if (replace && (k == "." || k.all { it.isDigit() })) expr = ""      // a new amount replaces the one shown selected
+                    replace = false
                     expr = when (k) {
                         "⌫" -> expr.dropLast(1)
                         "+" -> if (expr.isEmpty() || expr.endsWith("+")) expr else "$expr+"

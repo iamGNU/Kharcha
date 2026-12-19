@@ -62,7 +62,7 @@ python3 fin.py serve
 
 ## Kharcha (Android app)
 
-**Kharcha** is the ledger on your phone: version 5.3, in `android5/`. It works in one of two ways, chosen on its first screen:
+**Kharcha** is the ledger on your phone: version 5.4, in `android5/`. It works in one of two ways, chosen on its first screen:
 - **On the phone only** (tap **Start**): the phone keeps everything itself. No laptop, account or internet needed. Three questions (take-home pay, a normal month's costs, where your money is now) and you're on the Today screen with a plan. **Explore with sample data** lets you look around before typing anything real.
 - **With this laptop** (tap **I use fin.py on my laptop**): the phone syncs with `fin.py serve`, and this folder stays the master copy.
 

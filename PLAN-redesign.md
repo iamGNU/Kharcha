@@ -4,7 +4,7 @@ A plan only. Nothing here is built yet.
 
 ## Status (16 Dec 2026): 5.0 is the main Kharcha
 
-`android5/` holds the app. `android5/Kharcha.apk` is version 5.3 (code 15; 5.1 added a Commute tile and insight, 5.2 fixed Undo after a swipe and the Done button, 5.3 has the new icon made in PhotoCraft): same package (`app.fin.sms`) and
+`android5/` holds the app. `android5/Kharcha.apk` is version 5.4 (code 16; 5.1 added a Commute tile and insight, 5.2 fixed Undo after a swipe and the Done button, 5.3 has the new icon made in PhotoCraft, 5.4 brings the number pad back after a note: tap the amount, Done or closing the keyboard, and an existing amount shows selected so typing replaces it): same package (`app.fin.sms`) and
 signing key as 4.5, so it installs as an update and keeps the data and the laptop link. The user tried the
 preview on their phone and asked for it to become the main app. Build: `cd android5 && ./gradlew :app:assembleRelease`.
 The old 4.5 screens in `android/src` are no longer shipped, but `android/` still holds the shared money rules,

@@ -7,8 +7,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Keep the "send when on Wi-Fi" job scheduled after the phone restarts -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- One quiet reminder a day when a SIP, premium or FD needs you (you're asked first) -->
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- No notifications: Kharcha never sends one. What's due shows inside the app. -->
 
     <application
         android:label="${appName}"
@@ -55,11 +54,6 @@
 
         <service
             android:name=".SyncJob"
-            android:exported="false"
-            android:permission="android.permission.BIND_JOB_SERVICE" />
-
-        <service
-            android:name=".Reminders"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>

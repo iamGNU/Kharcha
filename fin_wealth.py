@@ -34,7 +34,7 @@ GOAL_FIELDS = ["id", "name", "kind", "target", "date", "inflation", "return", "a
 
 # account type -> asset class
 CLASS = {
-    "cash": "cash", "bank": "cash", "wallet": "cash", "savings": "cash",
+    "cash": "cash", "bank": "cash", "wallet": "cash", "savings": "cash", "pot": "cash",
     "fd": "debt", "rd": "debt", "ppf": "debt", "epf": "debt", "bonds": "debt",
     "mf": "equity", "stocks": "equity", "investment": "equity", "nps": "equity",
     "gold": "gold", "receivable": "owed", "card": "owe", "loan": "owe",

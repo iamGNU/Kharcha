@@ -9,7 +9,7 @@ def flat(x, pre=""):
     else:
         out[pre] = str(x).lower() if isinstance(x, bool) else str(x)
     return out
-for s in ("s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"):
+for s in ("s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9"):
     try:
         py, jv = flat(json.load(open(f"{S}/{s}/py.json"))), flat(json.load(open(f"{S}/{s}/java.json")))
     except Exception as e:

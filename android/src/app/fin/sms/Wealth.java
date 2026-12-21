@@ -29,7 +29,7 @@ final class Wealth {
     static final Set<String> INVEST = new HashSet<>(java.util.Arrays.asList("equity", "debt", "gold"));
 
     static {
-        String[][] c = {{"cash", "cash"}, {"bank", "cash"}, {"wallet", "cash"}, {"savings", "cash"},
+        String[][] c = {{"cash", "cash"}, {"bank", "cash"}, {"wallet", "cash"}, {"savings", "cash"}, {"pot", "cash"},
                 {"fd", "debt"}, {"rd", "debt"}, {"ppf", "debt"}, {"epf", "debt"}, {"bonds", "debt"},
                 {"mf", "equity"}, {"stocks", "equity"}, {"investment", "equity"}, {"nps", "equity"},
                 {"gold", "gold"}, {"receivable", "owed"}, {"card", "owe"}, {"loan", "owe"}};

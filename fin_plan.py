@@ -44,7 +44,7 @@ DEFAULT_SAVE = "20%"
 HEALTH_ONE, HEALTH_FAMILY = Decimal(1000000), Decimal(2500000)
 TERM_TIMES = 10                     # x yearly take-home
 CARRIED_DAYS = 45                   # card spending older than this and still unpaid is "carried"
-DEST_TYPES = ("savings",)           # cash-like accounts that are pots, not spending money
+DEST_TYPES = ("savings", "pot")     # cash-like accounts that are set aside, not spending money
 
 TITLE = {
     "starter": "Starter emergency fund",

@@ -64,7 +64,7 @@ private val CATEGORY_ICONS: List<Pair<ImageVector, List<String>>> = listOf(
     Icons.Rounded.Shield to listOf("insurance", "premium", "policy"),
     Icons.Rounded.Receipt to listOf("emi", "loan", "tax", "fine", "fee"),
     Icons.Rounded.TrendingUp to listOf("invest", "sip", "mutual", "stock", "share"),
-    Icons.Rounded.Handshake to listOf("donation", "charity", "lent", "borrowed"),
+    Icons.Rounded.Handshake to listOf("donation", "charity", "lent", "borrowed", "repaid", "repay", "back"),
     Icons.Rounded.Pets to listOf("pet", "dog", "vet"),
     Icons.Rounded.ChildCare to listOf("kid", "child", "baby", "toy"),
     Icons.Rounded.Tune to listOf("adjustment", "miscellaneous", "misc"),
@@ -83,7 +83,7 @@ internal fun accountIcon(type: String?): ImageVector = when ((type ?: "").lowerc
     "cash" -> Icons.Rounded.Payments
     "card" -> Icons.Rounded.CreditCard
     "wallet" -> Icons.Rounded.AccountBalanceWallet
-    "savings" -> Icons.Rounded.Savings
+    "savings", "pot" -> Icons.Rounded.Savings
     "loan" -> Icons.Rounded.Receipt
     "receivable" -> Icons.Rounded.Handshake
     "fd", "rd" -> Icons.Rounded.Lock

@@ -85,7 +85,7 @@ internal fun money(s: String?): java.math.BigDecimal? = Ledger.parse(s ?: "")?.t
 @Composable
 internal fun Sheet(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp).imePadding(),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(title, fontSize = 22.sp, fontWeight = FontWeight.Medium)
             content()

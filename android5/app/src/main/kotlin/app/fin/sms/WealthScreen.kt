@@ -50,16 +50,17 @@ internal fun WealthScreen(m: Model) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             NetWorth(m)
             Allocation(m)
-            // ---- accounts, by kind
+            // ---- accounts, by kind. A pot shows inside the bank account it's kept in, as on your bank app
+            val homes = remember(L) { potHomes(L) }
             for ((cls, title) in GROUPS) {
-                val list = L.accounts.filter { !it.closed && it.cls() == cls && !(cls == "equity" && false) }
+                val list = L.accounts.filter { !it.closed && it.cls() == cls && !(isPot(it) && homes.containsKey(it.name)) }
                 if (list.isEmpty()) continue
                 Card2 {
                     Row {
                         Text(title, Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.Medium)
-                        Muted(m.cmp(list.fold(BigDecimal.ZERO) { a, x -> a + x.value }.abs()), size = 15)
+                        Muted(m.cmp(L.accounts.filter { !it.closed && it.cls() == cls }.fold(BigDecimal.ZERO) { a, x -> a + x.value }.abs()), size = 15)
                     }
-                    for (a in list) AccountRow(m, a) { account = a.name }
+                    for (a in list) AccountRow(m, a, potsIn(L, a.name, homes)) { account = a.name }
                 }
             }
             // ---- what's coming
@@ -84,7 +85,7 @@ internal fun WealthScreen(m: Model) {
                     Text("Regular payments", Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.Medium)
                     TextButton(onClick = { adding = "rec" }) { Text("Add") }
                 }
-                if (recs.isEmpty()) Muted("SIPs, EMIs, bills and subscriptions: add them once and Kharcha reminds you and tracks them.")
+                if (recs.isEmpty()) Muted("SIPs, EMIs, bills and subscriptions: add them once and Kharcha shows when each is due and tracks them.")
                 val out = recs.filter { it.type != "income" }
                 if (out.isNotEmpty()) Muted("${m.cmp(out.fold(BigDecimal.ZERO) { a, r -> a + Wealth.monthlyAmount(r) })} a month · ${m.cmp(out.fold(BigDecimal.ZERO) { a, r -> a + Wealth.monthlyAmount(r) } * BigDecimal(12))} a year", size = 13)
                 for (r in recs.sortedByDescending { Wealth.monthlyAmount(it) }) Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { rec = r }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -102,7 +103,7 @@ internal fun WealthScreen(m: Model) {
                     Text("Insurance", Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.Medium)
                     TextButton(onClick = { adding = "policy" }) { Text("Add") }
                 }
-                if (L.w.policies.isEmpty()) Muted("Add your health and term policies so the plan knows your cover and reminds you before they renew.")
+                if (L.w.policies.isEmpty()) Muted("Add your health and term policies so the plan knows your cover and shows when they're due to renew.")
                 for (p in L.w.policies) Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { policy = p }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Avatar(if (p.type == "health") Icons.Rounded.MedicalServices else Icons.Rounded.Shield, 36.dp)
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
@@ -138,7 +139,7 @@ internal fun WealthScreen(m: Model) {
     }
     rec?.let { r -> RecForm(m, r) { rec = null } }
     policy?.let { p -> PolicyForm(m, p, p.type) { policy = null } }
-    account?.let { n -> L.account(n)?.let { a -> AccountSheet(m, a) { account = null } } ?: run { account = null } }
+    account?.let { n -> L.account(n)?.let { a -> key(n) { AccountSheet(m, a, onOpen = { account = it }) { account = null } } } ?: run { account = null } }
 }
 
 internal fun recIcon(kind: String) = when (kind) {
@@ -158,9 +159,10 @@ internal fun DateTile(iso: String, late: Boolean) {
 }
 
 @Composable
-private fun AccountRow(m: Model, a: Ledger.Account, onClick: () -> Unit) {
+private fun AccountRow(m: Model, a: Ledger.Account, pots: List<Ledger.Account> = emptyList(), onClick: () -> Unit) {
     val invest = Wealth.INVEST.contains(a.cls())
     val gain = a.value - a.invested
+    val aside = pots.fold(BigDecimal.ZERO) { s, p -> s + p.value }
     Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClick = onClick).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Avatar(accountIcon(a.type), 36.dp)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
@@ -169,8 +171,10 @@ private fun AccountRow(m: Model, a: Ledger.Account, onClick: () -> Unit) {
                     (gain.multiply(BigDecimal(100)).divide(a.invested, 1, RoundingMode.HALF_UP)).abs().toPlainString() + "%", fontSize = 13.sp,
                 color = if (gain.signum() > 0) X.good else MaterialTheme.colorScheme.error)
             else if (a.cls() == "owe" && a.value.signum() < 0) Muted("You owe", size = 13)
+            else if (pots.isNotEmpty()) Muted("${m.cmp(a.value)} free · ${m.cmp(aside)} set aside for ${pots.joinToString(", ") { it.name }}", size = 13)
+            else if (isPot(a)) Muted("Set aside", size = 13)
         }
-        Text(m.fmt(a.value.abs()), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        Text(m.fmt((a.value + aside).abs()), fontSize = 15.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -258,14 +262,19 @@ private fun Allocation(m: Model) {
 
 /** One account: what it holds, the things you can do with it, and its latest entries. */
 @Composable
-private fun AccountSheet(m: Model, a: Ledger.Account, onClose: () -> Unit) {
+private fun AccountSheet(m: Model, a: Ledger.Account, onOpen: (String) -> Unit = {}, onClose: () -> Unit) {
     val L = m.L
     var ask by remember { mutableStateOf<String?>(null) }
     val cls = a.cls()
     val fd = L.w.fd(a.name)?.takeIf { it.open() }
+    val pots = remember(L) { potsIn(L, a.name) }
+    val pot = isPot(a)
+    val home = if (pot) homeOf(m, a.name) else ""
     Sheet(a.name, onClose) {
-        Text(m.fmt(a.value.abs()), fontSize = 34.sp, fontWeight = FontWeight.Light)
+        Text(m.fmt(pots.fold(a.value) { s, p -> s + p.value }.abs()), fontSize = 34.sp, fontWeight = FontWeight.Light)
         Muted(when {
+            pots.isNotEmpty() -> "In your bank: ${m.fmt(a.value)} free to use, and the rest set aside"
+            pot -> "Set aside inside $home. It never leaves your bank account; Kharcha keeps it apart so it isn't counted as money to spend."
             cls == "owe" -> if (a.value.signum() < 0) "You owe this" else "Nothing owed"
             cls == "owed" -> "Owed to you"
             fd != null -> "FD at ${fd.rate.stripTrailingZeros().toPlainString()}% · matures ${dayLabel(fd.maturity)} at about ${m.cmp(L.w.maturityValue(fd))}"
@@ -275,10 +284,23 @@ private fun AccountSheet(m: Model, a: Ledger.Account, onClose: () -> Unit) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (fd != null) Button(onClick = { ask = "close" }) { Text("Close the FD") }
             else if (Wealth.INVEST.contains(cls)) Button(onClick = { ask = "value" }) { Text("Update value") }
+            else if (pot) {
+                Button(onClick = { m.draft = Draft(type = "transfer", from = home, to = a.name, note = "Set aside"); onClose() }) { Text("Set aside more") }
+                if (a.value.signum() > 0) OutlinedButton(onClick = { m.draft = Draft(type = "transfer", from = a.name, to = home, amount = a.value, note = "Back to $home"); onClose() }) { Text("Move back") }
+            }
             else if (cls == "cash" || a.type == "card") Button(onClick = { ask = "check" }) { Text("Check balance") }
             if (cls == "owed" && a.value.signum() > 0) Button(onClick = { m.draft = Draft(type = "transfer", from = a.name, to = incomeAccount(L), amount = a.value, note = "Paid back"); onClose() }) { Text("Got it back") }
             if (a.type == "loan" && a.value.signum() < 0) Button(onClick = { m.draft = Draft(type = "transfer", from = incomeAccount(L), to = a.name, amount = a.value.abs(), note = "Repayment"); onClose() }) { Text("Pay it back") }
-            if (Wealth.INVEST.contains(cls) || a.type == "savings") OutlinedButton(onClick = { m.draft = Draft(type = "transfer", from = incomeAccount(L), to = a.name); onClose() }) { Text("Add money") }
+            if (Wealth.INVEST.contains(cls) || (a.type == "savings" && !pot)) OutlinedButton(onClick = { m.draft = Draft(type = "transfer", from = incomeAccount(L), to = a.name); onClose() }) { Text("Add money") }
+        }
+        // the pots kept inside: tap one to set aside more or move it back
+        for (p in pots) Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { onOpen(p.name) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Avatar(Icons.Rounded.Savings, 34.dp, X.aqua)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(p.name, fontSize = 15.sp)
+                Muted("Set aside inside ${a.name}", size = 12)
+            }
+            Text(m.fmt(p.value), fontSize = 15.sp)
         }
         val txs = L.txs.filter { it.account == a.name || it.to == a.name }.sortedWith(compareByDescending<Ledger.Tx> { it.date }.thenByDescending { it.seq }).take(15)
         if (txs.isNotEmpty()) Muted("Latest entries", Modifier.padding(top = 6.dp), 13)
@@ -297,22 +319,7 @@ private fun AccountSheet(m: Model, a: Ledger.Account, onClose: () -> Unit) {
             onClose = { ask = null }, validate = { if (money(it["value"]) == null) "Type the value." else null }) {
             m.queue("value", m.fields("account", a.name, "value", Ledger.plain(money(it["value"])!!)), "${a.name} worth ${L.fmt(money(it["value"])!!)}"); m.say("Value updated"); ask = null
         }
-        "check" -> FormSheet("Check ${a.name}", listOf(
-            Field("real", if (a.type == "card") "What the card says you owe" else "What it really shows now", "money", hint = "0"),
-            Field("category", "If it's different, what was it?", hint = "Adjustment")),
-            mapOf("category" to "Adjustment"), intro = "Kharcha has ${L.fmt(a.value.abs())}. Type what your bank app or wallet shows and one entry fixes the difference.",
-            saveLabel = "Fix it", onClose = { ask = null },
-            validate = { if (Ledger.parse(it["real"] ?: "") == null) "Type the balance." else null }) { v ->
-            val real = Ledger.parse(v["real"])!!.let { if (a.type == "card") it.negate() else it }
-            val diff = real - a.value
-            if (diff.signum() == 0) m.say("It matches. Nothing to fix.")
-            else {
-                m.queue("add", m.fields("type", if (diff.signum() > 0) "income" else "expense", "amount", Ledger.plain(diff.abs()), "account", a.name, "to", "",
-                    "category", L.matchCategory((v["category"] ?: "").ifBlank { "Adjustment" }), "description", "Balance check", "date", m.today()), "Balance check ${a.name}")
-                m.say("${a.name} now shows ${L.fmt(real.abs())}")
-            }
-            ask = null
-        }
+        "check" -> BalanceCheck(m, a) { ask = null }
         "close" -> FormSheet("Close ${a.name}", listOf(Field("to", "Where does the money go?", "pick", L.accountNames().filter { it != a.name }.map { it to it })),
             intro = "The interest is recorded as income and the money moves to the account you pick.", saveLabel = "Close the FD", onClose = { ask = null },
             validate = { if ((it["to"] ?: "").isEmpty()) "Pick an account." else null }) {

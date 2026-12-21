@@ -144,6 +144,8 @@ internal fun PlanScreen(m: Model) {
                 val all = L.w.goalStatuses()
                 if (all.isEmpty()) Muted("A scooter, a trip, a house deposit: add what you're saving for and Kharcha says how much a month it needs.")
                 for (s in all) GoalRow(m, s) { if (s.goal.kind == "corpus") freedom = true else goal = s.goal }
+                if (all.any { it.goal.kind != "corpus" && it.accounts.isEmpty() && it.status != "done" })
+                    Muted("A goal with no account doesn't know what you've saved. Open it and pick where its money is kept.", Modifier.padding(top = 4.dp), 12)
                 if (all.none { it.goal.kind == "corpus" }) TextButton(onClick = { freedom = true }) { Text("Set your financial freedom goal") }
             }
             // ---- tools
@@ -221,6 +223,14 @@ private fun GoalRow(m: Model, s: Wealth.Status, onClick: () -> Unit) {
             Text(s.goal.name, fontSize = 16.sp)
             Muted("${Math.round(s.progress * 100)}% there · ${m.cmp(s.have)} of ${m.cmp(s.target)}" + if (s.date.length >= 7) " · by ${monthName(s.date.substring(0, 7)).take(3)} ${s.date.substring(0, 4)}" else "", size = 13)
             if (s.status != "done" && s.need > 0) Muted("Needs ${m.cmp(s.need)} a month" + if (s.monthly > 0) " · you put in ${m.cmp(s.monthly)}" else "", size = 13)
+            val into = s.accounts.firstOrNull()
+            val pot = into != null && isPot(m.L.account(into))
+            if (pot) Muted("Set aside inside ${homeOf(m, into!!)}", size = 12)
+            // one tap to put money towards it: from the bank it's kept in (a pot), else where income lands
+            if (!corpus && s.status != "done" && into != null) FilledTonalButton(onClick = {
+                val from = if (pot) homeOf(m, into) else incomeAccount(m.L)
+                m.draft = Draft(type = "transfer", from = from, to = into, amount = if (s.need >= 1) java.math.BigDecimal(Math.round(s.need)) else null, note = s.goal.name)
+            }, Modifier.padding(top = 6.dp).height(34.dp), contentPadding = PaddingValues(horizontal = 14.dp)) { Text("Set aside", fontSize = 13.sp) }
         }
         Text(state, fontSize = 13.sp, color = when (state) { "Reached", "On track" -> X.good; "Needs more" -> X.warn; else -> X.muted })
     }
@@ -283,13 +293,26 @@ internal fun AboutYou(m: Model, p: Plan, onClose: () -> Unit) {
 internal fun GoalForm(m: Model, edit: Wealth.Goal?, pre: Map<String, String>, onClose: () -> Unit) {
     val L = m.L
     val accounts = L.accounts.filter { !it.closed && it.cls() != "owe" && it.cls() != "owed" }.map { it.name to it.name }
+    // most people keep goal money in their bank account: a pot keeps it apart there without opening a new account
+    val banks = L.accounts.filter { !it.closed && it.type.lowercase() in setOf("bank", "wallet") }.map { it.name }
+    val linked = edit?.linked() ?: emptyList()
+    val oldPot = linked.singleOrNull()?.takeIf { isPot(L.account(it)) }
+    val where = (if (oldPot != null) listOf("pot:" + homeOf(m, oldPot) to "Set aside inside ${homeOf(m, oldPot)}") else banks.map { "pot:$it" to "Set aside inside $it" }) +
+            ("own" to "Accounts I pick")
+    val first = when {
+        oldPot != null -> "pot:" + homeOf(m, oldPot)
+        linked.isNotEmpty() || banks.isEmpty() -> "own"
+        else -> "pot:" + (incomeAccount(L).takeIf { it in banks } ?: banks.first())
+    }
     FormSheet(if (edit == null) "New goal" else edit.name, listOf(
         Field("name", "What are you saving for?", hint = "Scooter, trip, house deposit"),
         Field("target", "What it costs today", "money", help = "Kharcha adds rising prices for you."),
         Field("date", "When you want it", "date"),
-        Field("accounts", "Money for it is kept in", "multi", accounts, help = "What's in these accounts counts towards the goal."),
-    ), if (edit != null) mapOf("name" to edit.name, "target" to Ledger.plain(edit.target), "date" to (if (edit.date.length == 7) edit.date + "-01" else edit.date), "accounts" to edit.accounts)
-    else pre, deleteLabel = if (edit != null) "Remove this goal" else null,
+        Field("where", "Where will its money be?", "pick", where,
+            help = "Set aside inside your bank: the money stays in your bank account, Kharcha just keeps it apart so it isn't spent, and your bank balance still matches."),
+        Field("accounts", "Money for it is kept in", "multi", accounts, help = "What's in these accounts counts towards the goal.", show = { it["where"] == "own" }),
+    ), (if (edit != null) mapOf("name" to edit.name, "target" to Ledger.plain(edit.target), "date" to (if (edit.date.length == 7) edit.date + "-01" else edit.date), "accounts" to edit.accounts)
+    else pre) + ("where" to first), deleteLabel = if (edit != null) "Remove this goal" else null,
         onDelete = { m.drop("goal_remove", "Remove goal ${edit!!.name}", edit.id, edit.opId); onClose() }, onClose = onClose,
         validate = {
             when {
@@ -299,9 +322,19 @@ internal fun GoalForm(m: Model, edit: Wealth.Goal?, pre: Map<String, String>, on
                 else -> null
             }
         }) { v ->
-        m.put("goal_save", m.fields("kind", edit?.kind ?: "goal", "name", v["name"]!!.trim(), "target", Ledger.plain(money(v["target"])!!), "date", v["date"]!!.substring(0, 7),
-            "accounts", v["accounts"] ?: "", "inflation", edit?.inflation ?: "", "ret", edit?.ret ?: ""), "Goal " + v["name"]!!.trim(), edit?.id, edit?.opId)
-        m.say("Goal saved"); onClose()
+        val name = v["name"]!!.trim()
+        var keep = v["accounts"] ?: ""
+        val w = v["where"] ?: "own"
+        if (w.startsWith("pot:")) {
+            // its own pot inside the bank: made now if the goal doesn't have one yet
+            keep = oldPot ?: potName(L, name).also { pot ->
+                Store.addOp(m.ctx, "account_add", m.fields("name", pot, "type", "pot", "opening", "0"), "New pot $pot")
+                Store.prefs(m.ctx).edit().putString("pot_home:$pot", w.removePrefix("pot:")).apply()
+            }
+        }
+        m.put("goal_save", m.fields("kind", edit?.kind ?: "goal", "name", name, "target", Ledger.plain(money(v["target"])!!), "date", v["date"]!!.substring(0, 7),
+            "accounts", keep, "inflation", edit?.inflation ?: "", "ret", edit?.ret ?: ""), "Goal $name", edit?.id, edit?.opId)
+        m.say(if (w.startsWith("pot:") && oldPot == null) "Goal saved. Tap Set aside to put money towards it." else "Goal saved"); onClose()
     }
 }
 

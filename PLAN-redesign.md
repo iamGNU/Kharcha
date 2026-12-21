@@ -4,7 +4,7 @@ A plan only. Nothing here is built yet.
 
 ## Status (16 Dec 2026): 5.0 is the main Kharcha
 
-`android5/` holds the app. `android5/Kharcha.apk` is version 5.5 (code 17; 5.1 added a Commute tile and insight, 5.2 fixed Undo after a swipe and the Done button, 5.3 has the new icon made in PhotoCraft, 5.4 brings the number pad back after a note: tap the amount, Done or closing the keyboard, and an existing amount shows selected so typing replaces it, 5.5 makes the whole amount area tappable and the update note shows only what changed since your last version): same package (`app.fin.sms`) and
+`android5/` holds the app. `android5/Kharcha.apk` is version 5.6 (code 18; 5.1 added a Commute tile and insight, 5.2 fixed Undo after a swipe and the Done button, 5.3 has the new icon made in PhotoCraft, 5.4 brings the number pad back after a note: tap the amount, Done or closing the keyboard, and an existing amount shows selected so typing replaces it, 5.5 makes the whole amount area tappable and the update note shows only what changed since your last version, 5.6 adds the bank balance check, lending from the add sheet, spending accounts only in Spent and Received, goals set aside in a pot inside the bank, trips, and milestone celebrations, and removes notifications entirely: the user's rule is that Kharcha never sends one): same package (`app.fin.sms`) and
 signing key as 4.5, so it installs as an update and keeps the data and the laptop link. The user tried the
 preview on their phone and asked for it to become the main app. Build: `cd android5 && ./gradlew :app:assembleRelease`.
 The old 4.5 screens in `android/src` are no longer shipped, but `android/` still holds the shared money rules,
@@ -34,8 +34,7 @@ split entries · FD, policy, goal and regular-payment forms · large-text sizes.
 **Not built yet**
 Play build of the new app · repeat of the 4.5 guide's later questions as Do next cards (only the dependents
 question is) · renaming/merging categories · forgiving streak and budget carry-over (both need a rule change
-in `fin_plan.py` and `Plan.java` together) · payday/daily/weekly notifications and notification buttons ·
-quick-settings tile · automated screen tests · everything marked **Later**.
+in `fin_plan.py` and `Plan.java` together) · quick-settings tile · automated screen tests · everything marked **Later**.
 
 ## What Kharcha is for
 
@@ -215,6 +214,9 @@ install or on Play. Backup uses Android's folder picker, so it needs no storage 
 | Goal pictures | A photo or icon and a "42% there" ring for each goal | Later |
 
 ### Notifications you control
+
+**Dropped (21 Dec 2026):** Kharcha never sends notifications; that's the user's rule. Reminders are cards inside the
+app (Do next on Today, Coming up on Wealth), and 5.6 removed the old bill reminder and its permission. Kept below for the record.
 
 - One settings screen with a switch for each kind: bills due, payday, a daily "anything to add?" at a time
   you choose, a weekly summary, backup reminders.

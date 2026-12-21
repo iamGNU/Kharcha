@@ -35,6 +35,8 @@ internal class Model(val ctx: Context) {
     var draft: Draft? by mutableStateOf(null)
     var hide by mutableStateOf(Store.prefs(ctx).getBoolean("hide", false))
     var locked by mutableStateOf(Store.prefs(ctx).getBoolean("lock", false))
+    var quiet by mutableStateOf(false)                  // the update note is showing: celebrations wait for it
+    var celebrated by mutableStateOf(false)             // one celebration per visit; a second one waits for the next
     private var seen = -1L
 
     init { reload() }
@@ -98,6 +100,10 @@ internal class Model(val ctx: Context) {
     /** Several entries saved together (a split payment): Undo takes them all back. */
     fun undoableAll(adds: List<Pair<JSONObject, String>>, said: String) =
         offer(said, adds.map { (f, label) -> Store.addOp(ctx, "add", f, label) }.toSet(), null, null)
+
+    /** Several changes of any kind saved together (a new person's account and the money lent them): Undo takes them all back. */
+    fun undoableOps(ops: List<Triple<String, JSONObject, String>>, said: String) =
+        offer(said, ops.map { (kind, f, label) -> Store.addOp(ctx, kind, f, label) }.toCollection(LinkedHashSet()), null, null)
 
     /** Changing an entry. One that's already saved becomes delete + add; one still waiting on the phone is changed in place. */
     fun undoableEdit(t: Ledger.Tx, f: JSONObject, label: String, said: String) {
@@ -254,13 +260,4 @@ internal class Model(val ctx: Context) {
 
     fun spentOn(date: String): BigDecimal =
         L.txs.filter { it.type == "expense" && it.date == date }.fold(BigDecimal.ZERO) { a, t -> a + t.amount }
-}
-
-/** For Reminders.java, which words dates the way 4.5's screens did. */
-object WealthUi {
-    @JvmStatic
-    fun shortDate(iso: String): String = try {
-        val d = LocalDate.parse(iso)
-        d.dayOfMonth.toString() + " " + d.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())
-    } catch (e: RuntimeException) { iso }
 }

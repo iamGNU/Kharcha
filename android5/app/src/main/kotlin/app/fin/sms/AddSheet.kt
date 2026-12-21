@@ -84,8 +84,41 @@ internal fun readWords(L: Ledger, text: String, type: String): Words {
     return Words(amount, note, category, account)
 }
 
-private val STARTER = mapOf("expense" to listOf("Food", "Commute", "Groceries", "Travel", "Rent", "Bills", "Shopping", "Health", "Fun"),
-    "income" to listOf("Salary", "Freelance", "Interest", "Refund", "Gift"))
+private val STARTER = mapOf("expense" to listOf("Food", "Commute", "Groceries", "Travel", "Rent", "Bills", "Shopping", "Health", "Fun", "Lent"),
+    "income" to listOf("Salary", "Freelance", "Interest", "Refund", "Gift", "Paid back"))
+
+/**
+ * Money lent or borrowed, picked like a category: "lend" (you lent someone money), "back" (they paid you back),
+ * "borrow" (someone lent you money) or "repay" (you paid them back). Saved as a move to that person's account,
+ * not as spending or income, so it's tracked until settled and then closes by itself.
+ */
+internal fun lendKind(type: String, category: String): String? {
+    val c = category.trim().lowercase(Locale.ROOT)
+    if (c.isEmpty()) return null
+    val lend = c in setOf("lent", "lend", "lending", "udhaar", "udhar", "loan given") || c.startsWith("lent to")
+    val back = c in setOf("paid back", "repaid", "repayment", "returned", "got back", "money back")
+    val borrow = c in setOf("borrowed", "borrow", "loan taken")
+    return when (type) {
+        "expense" -> when { lend -> "lend"; back || borrow -> "repay"; else -> null }
+        "income" -> when { lend || back -> "back"; borrow -> "borrow"; else -> null }
+        else -> null
+    }
+}
+
+/** The people behind lent and borrowed accounts ("Lent Ravi" is Ravi), with what's still owed either way. */
+internal fun people(L: Ledger, kind: String): List<Triple<String, String, BigDecimal>> {
+    val lent = kind == "lend" || kind == "back"
+    val used = HashMap<String, String>()
+    for (t in L.txs) { used.merge(t.account, t.date) { a, b -> maxOf(a, b) }; if (t.to.isNotEmpty()) used.merge(t.to, t.date) { a, b -> maxOf(a, b) } }
+    return L.accounts.filter { a ->
+        if (lent) a.type.equals("receivable", true) else a.type.equals("loan", true) && a.name.startsWith("Borrowed", true)
+    }.filter { a -> when (kind) { "back" -> a.value.signum() > 0; "repay" -> a.value.signum() < 0; else -> true } }
+        .sortedByDescending { used[it.name] ?: "" }
+        .map { a -> Triple(personOf(a.name), a.name, a.value.abs()) }
+}
+
+internal fun personOf(account: String): String =
+    account.replace(Regex("^(Lent|Borrowed)(\\s*-\\s*|\\s+to\\s+|\\s+from\\s+|\\s+)", RegexOption.IGNORE_CASE), "").trim().ifEmpty { account }
 
 @Composable
 internal fun AddSheet(m: Model, d: Draft, onClose: () -> Unit) {
@@ -102,7 +135,9 @@ internal fun AddSheet(m: Model, d: Draft, onClose: () -> Unit) {
     var note by remember { mutableStateOf(edit?.description ?: if (kept) prefs.getString("draft_note", "")!! else d.note) }
     var category by remember { mutableStateOf(edit?.category ?: item?.category ?: "") }
     val names = remember(L) { L.accountNames() }
-    val daily = remember(L) { names.filter { n -> L.account(n)?.let { it.cls() == "cash" || it.type == "card" } == true }.ifEmpty { names } }
+    // day to day you pay from bank, cash, wallet or card: savings, pots, FDs and investments wait behind More
+    val daily = remember(L) { spendingNames(L).ifEmpty { names } }
+    val others = remember(L) { names.filter { it !in daily } }
     var account by remember { mutableStateOf(edit?.account ?: d.from.ifEmpty { daily.firstOrNull() ?: "" }) }
     var picked by remember { mutableStateOf(edit != null || d.from.isNotEmpty()) }       // you chose the account yourself
     var to by remember { mutableStateOf(edit?.to ?: d.to) }
@@ -124,15 +159,46 @@ internal fun AddSheet(m: Model, d: Draft, onClose: () -> Unit) {
     var remember by remember { mutableStateOf(false) }
     val parts = remember { mutableStateListOf<Pair<String, BigDecimal>>() }
     var saved by remember { mutableStateOf(false) }
+    var who by remember { mutableStateOf("") }             // lending: the person
+    var newPerson by remember { mutableStateOf(false) }
+    var tripsOpen by remember { mutableStateOf(false) }
+    var tripsVer by remember { mutableStateOf(0) }
+    // lending mode: a Lent or Paid back category. An old entry that already had it stays as it was unless you change it
+    val lending = lendKind(type, category).takeIf { edit == null || !category.equals(edit.category, true) || type != edit.type }
 
     fun accountFor(cat: String): String? = L.txs.filter { it.type == type && it.category.equals(cat, true) }.maxByOrNull { it.date + it.seq }?.account
-        ?.takeIf { names.contains(it) }
+        ?.takeIf { names.contains(it) && (type == "transfer" || daily.contains(it)) }
 
     fun close() {
         if (fresh && !saved && (expr.isNotEmpty() || note.isNotEmpty())) prefs.edit().putString("draft_expr", expr).putString("draft_note", note)
             .putString("draft_type", type).putLong("draft_at", System.currentTimeMillis()).apply()
         else if (fresh) prefs.edit().remove("draft_at").apply()
         onClose()
+    }
+
+    /** Lent or borrowed: a move between your account and the person's, made (with their account) in one step. */
+    fun lend(k: String, amt: BigDecimal) {
+        val person = who.trim()
+        val lentSide = k == "lend" || k == "back"
+        val acct = people(L, if (lentSide) "lend" else "borrow").firstOrNull { it.first.equals(person, true) }?.second
+            ?: ((if (lentSide) "Lent " else "Borrowed ") + person)
+        val ops = ArrayList<Triple<String, org.json.JSONObject, String>>()
+        if (L.account(acct) == null) ops.add(Triple("account_add", m.fields("name", acct, "type", if (lentSide) "receivable" else "loan", "opening", "0"), "New account $acct"))
+        val out = k == "lend" || k == "repay"           // money leaves your account
+        val desc = note.trim().ifEmpty { when (k) { "lend" -> "Lent to $person"; "back" -> "$person paid back"; "borrow" -> "Borrowed from $person"; else -> "Paid back $person" } }
+        ops.add(Triple("add", m.fields("type", "transfer", "amount", Ledger.plain(amt), "account", if (out) account else acct, "to", if (out) acct else account,
+            "category", if (lentSide) "Lent" else "Borrowed", "description", desc, "date", date), "$desc ${L.fmt(amt)}"))
+        val before = L.account(acct)?.value ?: BigDecimal.ZERO
+        val after = before + if (out) amt else amt.negate()        // above zero: they owe you; below: you owe them
+        val said = when {
+            after.signum() == 0 -> "$desc · ${L.fmt(amt)} · all settled"
+            after.signum() > 0 -> "$desc · $person owes you ${L.fmt(after)}"
+            else -> "$desc · you owe $person ${L.fmt(after.abs())}"
+        }
+        if (edit != null) { ops.add(0, Triple("delete", m.fields("id", edit.id), "Edit ${edit.title()}")) }
+        if (edit != null && edit.pending()) { Store.removeOps(m.ctx, setOf(edit.opId)); ops.removeAt(0) }
+        m.undoableOps(ops, said)
+        close()
     }
 
     fun save(cat: String = category) {
@@ -145,11 +211,15 @@ internal fun AddSheet(m: Model, d: Draft, onClose: () -> Unit) {
             transfer && to.isEmpty() -> "Pick where the money went."
             transfer && to.equals(account, true) -> "From and To are the same account."
             !transfer && !split && cat.isEmpty() -> "Pick a category."
+            !transfer && !split && lendKind(type, cat) != null && (edit == null || !cat.equals(edit.category, true)) && who.isBlank() ->
+                if (lendKind(type, cat) == "back") "Pick who paid you back." else "Pick who."
             else -> ""
         }
         if (error.isNotEmpty()) return
         saved = true
         if (m.buzz) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        val k = if (!transfer && !split) lendKind(type, cat)?.takeIf { edit == null || !cat.equals(edit.category, true) || type != edit.type } else null
+        if (k != null) { lend(k, amt!!); return }
         // "120 chai" typed in the note: the note keeps "chai", the 120 is the amount
         val typed = if (fresh && !split && amt != null) readWords(L, note, type).takeIf { it.amount != null && it.amount.compareTo(amt) == 0 } else null
         val desc = (typed?.note ?: note).trim()
@@ -172,6 +242,14 @@ internal fun AddSheet(m: Model, d: Draft, onClose: () -> Unit) {
         close()
     }
 
+    fun pickWho(n: String, owed: BigDecimal?) {
+        who = n; error = ""
+        val k = lending ?: return
+        val amt = sum(expr)
+        if (amt == null && owed != null && owed.signum() > 0 && (k == "back" || k == "repay")) { expr = Ledger.plain(owed); replace = true; return }
+        if (amt != null && amt.signum() > 0 && account.isNotEmpty()) save()        // amount, then who: that's the whole entry
+    }
+
     fun tapCategory(c: String) {
         val amt = sum(expr)
         if (split) {
@@ -182,6 +260,7 @@ internal fun AddSheet(m: Model, d: Draft, onClose: () -> Unit) {
         }
         category = c
         if (!picked) accountFor(c)?.let { account = it }
+        if (lendKind(type, c) != null && who.isBlank()) { error = ""; return }       // next: who
         if (fresh && amt != null && amt.signum() > 0) save(c)        // amount, then category: that's the whole entry
         else error = ""
     }
@@ -196,7 +275,7 @@ internal fun AddSheet(m: Model, d: Draft, onClose: () -> Unit) {
         val ready = when {
             split -> parts.isNotEmpty() && expr.isEmpty()
             type == "transfer" -> amt0 != null && amt0.signum() > 0 && account.isNotEmpty() && to.isNotEmpty() && !to.equals(account, true)
-            else -> amt0 != null && amt0.signum() > 0 && account.isNotEmpty() && category.isNotEmpty()
+            else -> amt0 != null && amt0.signum() > 0 && account.isNotEmpty() && category.isNotEmpty() && (lending == null || who.isNotBlank())
         }
         fun finish() {        // the keyboard's Done key, or Save next to Done: save when the entry is complete, else just close the keyboard
             if (ready) { doneTyping(); save() } else doneTyping()
@@ -216,7 +295,7 @@ internal fun AddSheet(m: Model, d: Draft, onClose: () -> Unit) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (item == null) SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
                     listOf("expense" to "Spent", "income" to "Received", "transfer" to "Moved").forEachIndexed { i, (k, label) ->
-                        SegmentedButton(type == k, { if (type != k) { type = k; category = ""; split = false; parts.clear(); error = "" } },
+                        SegmentedButton(type == k, { if (type != k) { type = k; category = ""; who = ""; split = false; parts.clear(); error = "" } },
                             SegmentedButtonDefaults.itemShape(i, 3), icon = {}) { Text(label) }
                     }
                 } else Text("Bank SMS", Modifier.weight(1f).padding(start = 4.dp), fontSize = 18.sp, fontWeight = FontWeight.Medium)
@@ -264,6 +343,26 @@ internal fun AddSheet(m: Model, d: Draft, onClose: () -> Unit) {
                     Picker("From", names, account) { account = it; picked = true }
                     Picker("To", names, to) { to = it }
                 } else {
+                    // ---- trips: the rides you take together, added with one tap
+                    val trips = remember(tripsVer) { Trips.all(m.ctx) }
+                    val canTrip = remember(L) { rideDays(L).isNotEmpty() }
+                    if (type == "expense" && fresh && expr.isEmpty() && note.isEmpty() && !split && (trips.isNotEmpty() || canTrip)) {
+                        Muted("Trips", Modifier.padding(start = 20.dp, top = 4.dp), 13)
+                        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (tr in trips) AssistChip(onClick = {
+                                saved = true
+                                if (m.buzz) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                m.undoableAll(tr.legs.map { l ->
+                                    val acct = l.account.takeIf { a -> L.account(a)?.closed == false } ?: daily.firstOrNull() ?: ""
+                                    m.fields("type", "expense", "amount", Ledger.plain(l.amount), "account", acct, "to", "",
+                                        "category", L.matchCategory(l.category), "description", l.note, "date", date) to l.note.ifEmpty { l.category }
+                                }, "Saved ${tr.name} · ${L.fmt(tr.total)}" + if (tr.legs.size > 1) " (${tr.legs.size} rides)" else "")
+                                close()
+                            }, label = { Text("${tr.name} · ${L.fmt(tr.total)}") }, leadingIcon = { Icon(Icons.Rounded.Commute, null, Modifier.size(18.dp)) })
+                            AssistChip(onClick = { tripsOpen = true }, label = { Text(if (trips.isEmpty()) "Make a trip" else "Trips") },
+                                leadingIcon = { Icon(if (trips.isEmpty()) Icons.Rounded.Add else Icons.Rounded.Edit, null, Modifier.size(18.dp)) })
+                        }
+                    }
                     // ---- one tap for what you add again and again
                     val again = remember(L, type) { repeats(L, type) }
                     if (fresh && expr.isEmpty() && note.isEmpty() && again.isNotEmpty()) {
@@ -287,7 +386,27 @@ internal fun AddSheet(m: Model, d: Draft, onClose: () -> Unit) {
                         CatCell(if (all) "New" else "More", if (all) Icons.Rounded.Add else Icons.Rounded.MoreHoriz, false) { if (all) naming = true else all = true }
                         repeat((4 - (shown.size + 1) % 4) % 4) { Spacer(Modifier.weight(1f)) }
                     }
-                    Picker(if (type == "income") "Into" else "From", if (account.isNotEmpty() && !daily.contains(account)) listOf(account) + daily else daily, account) { account = it; picked = true }
+                    // ---- lent or borrowed: to or from whom
+                    if (lending != null) {
+                        val list = people(L, lending)
+                        Muted(when (lending) { "lend" -> "Lent to"; "back" -> "Paid back by"; "borrow" -> "Borrowed from"; else -> "Paid back to" },
+                            Modifier.padding(start = 20.dp, top = 4.dp), 13)
+                        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (who.isNotBlank() && list.none { it.first.equals(who, true) }) FilterChip(true, {}, { Text(who) })
+                            for ((n, _, owed) in list) FilterChip(who.equals(n, true), { pickWho(n, owed) },
+                                { Text(if ((lending == "back" || lending == "repay") && owed.signum() > 0) "$n · ${L.fmt(owed)}" else n) })
+                            AssistChip(onClick = { newPerson = true }, label = { Text(if (list.isEmpty() && who.isBlank()) "Who?" else "Someone else") },
+                                leadingIcon = { Icon(Icons.Rounded.PersonAdd, null, Modifier.size(18.dp)) })
+                        }
+                        Muted(when (lending) {
+                            "lend" -> "Kharcha keeps track of what they owe you, and closes it once they pay you back."
+                            "back" -> if (list.isEmpty()) "Nobody owes you anything in Kharcha. Pick Someone else to add who paid you." else "What they still owe goes down by this amount."
+                            "borrow" -> "Kharcha keeps track of what you owe, and closes it once you pay it back."
+                            else -> if (list.isEmpty()) "You don't owe anyone in Kharcha." else "What you owe goes down by this amount."
+                        }, Modifier.padding(horizontal = 20.dp, vertical = 2.dp), 12)
+                    }
+                    Picker(if (type == "income") "Into" else "From", if (account.isNotEmpty() && !daily.contains(account)) listOf(account) + daily else daily, account,
+                        more = others) { account = it; picked = true }
                 }
                 // ---- when, and extras
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -325,13 +444,17 @@ internal fun AddSheet(m: Model, d: Draft, onClose: () -> Unit) {
                 if (ready) {
                     TextButton(onClick = { doneTyping() }) { Text("Done") }
                     Button(onClick = { finish() }) {
-                        Text(when { edit != null -> "Update"; type == "transfer" || split -> "Save"; else -> "Save · ${L.matchCategory(category)}" })
+                        Text(when { edit != null -> "Update"; type == "transfer" || split -> "Save"; lending != null -> "Save · ${who.trim()}"; else -> "Save · ${L.matchCategory(category)}" })
                     }
                 } else Button(onClick = { doneTyping() }) { Text("Done") }
             }
         }
     }
     if (naming) NameDialog("New category", "Category name", onClose = { naming = false }) { category = it; naming = false; tapCategory(it) }
+    if (newPerson) NameDialog(if (lending == "back" || lending == "borrow") "Who was it?" else "Who?", "Their name", onClose = { newPerson = false }) {
+        newPerson = false; pickWho(it.trim(), null)
+    }
+    if (tripsOpen) TripSheet(m) { tripsOpen = false; tripsVer++ }
     if (pickDate) {
         val st = rememberDatePickerState(LocalDate.parse(date).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli())
         DatePickerDialog(onDismissRequest = { pickDate = false }, confirmButton = {
@@ -362,13 +485,20 @@ private fun RowScope.CatCell(name: String, icon: ImageVector, on: Boolean, onCli
 
 /** A labelled row of choices that scrolls sideways. */
 @Composable
-internal fun Picker(label: String, options: List<String>, value: String, onPick: (String) -> Unit) {
+internal fun Picker(label: String, options: List<String>, value: String, more: List<String> = emptyList(), onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
     Row(Modifier.padding(start = 20.dp), verticalAlignment = Alignment.CenterVertically) {
         Muted(label, Modifier.width(44.dp), 13)
         val first = remember { value }          // what's already chosen leads the row, so it's never off-screen
         val ordered = if (first.isNotEmpty() && options.any { it.equals(first, true) }) listOf(options.first { it.equals(first, true) }) + options.filter { !it.equals(first, true) } else options
+        val extra = more.filter { o -> ordered.none { it.equals(o, true) } }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(end = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (o in ordered) FilterChip(o.equals(value, true), { onPick(o) }, { Text(o) })
+            // the accounts you rarely spend from (savings, pots, FDs) stay one tap away instead of side by side with the bank
+            if (extra.isNotEmpty()) {
+                if (open) for (o in extra) FilterChip(o.equals(value, true), { onPick(o) }, { Text(o) })
+                else FilterChip(false, { open = true }, { Text("More") }, leadingIcon = { Icon(Icons.Rounded.MoreHoriz, null, Modifier.size(16.dp)) })
+            }
         }
     }
 }

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Checks that the app's Plan.java and the laptop's fin_plan.py give the same plan on eight made-up
+# Checks that the app's Plan.java and the laptop's fin_plan.py give the same plan on nine made-up
 # ledgers. Uses a temporary folder; never touches data/. Build the app once first (./build.sh).
 set -e
 T=$(cd "$(dirname "$0")" && pwd)
@@ -13,7 +13,7 @@ G=$T/../../build/gen/app/fin/sms
 mkdir "$S/out"
 "$JAVA_HOME/bin/javac" -nowarn -d "$S/out" -cp "$AJ" "$T"/../../src/app/fin/sms/*.java "$G/R.java" "$G/Flavor.java" \
     "$T/app/fin/sms/PlanCheck.java" 2>&1 | grep -v "^Note:" || true
-for s in s1 s2 s3 s4 s5 s6 s7 s8; do
+for s in s1 s2 s3 s4 s5 s6 s7 s8 s9; do
   "$JAVA_HOME/bin/java" -cp "$S/out:$OJ:$AJ" app.fin.sms.PlanCheck "$S/$s/state.json" > "$S/$s/java.json"
 done
 python3 "$T/compare.py" "$S"

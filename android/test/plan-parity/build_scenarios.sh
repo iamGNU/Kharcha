@@ -95,7 +95,25 @@ f account add Card --type card --opening -3000 --date $M1-01
 f add expense 500 Food --account Bank --date $M0-01
 f plan set income=40000 costs=30000
 
-for s in s1 s2 s3 s4 s5 s6 s7 s8; do
+# 9: a goal whose money is set aside in a pot inside the bank, plus a pot with no goal: neither is spending money
+mk s9
+f account add Bank --type bank --opening 20000 --date $M1-01
+f account add Cash --type cash --opening 300 --date $M1-01
+f account add Scooter --type pot --opening 0 --date $M1-01
+f account add Holiday --type pot --opening 0 --date $M1-01
+f account add "Emergency FD" --type savings --opening 0 --date $M1-01
+f add income 35000 Salary --account Bank --date $M0-01
+f add transfer 3000 --account Bank --to Scooter --date $M1-10
+f add transfer 2000 --account Bank --to Scooter --date $M0-02
+f add transfer 500 --account Scooter --to Bank --date $M0-03
+f add transfer 1500 --account Bank --to Holiday --date $M0-02
+f add transfer 6000 --account Bank --to "Emergency FD" --date $M0-02
+f add expense 4000 Rent --account Bank --date $M0-03
+f add expense 250 Food --account Holiday --date $M0-04
+f goal add Scooter --target 110000 --by $(date -d "+14 months" +%Y-%m) --accounts Scooter
+f plan set costs=20000
+
+for s in s1 s2 s3 s4 s5 s6 s7 s8 s9; do
   cd $S/$s
   python3 -c "import json, fin_app; print(json.dumps(fin_app.app_state()))" > state.json
   python3 -c "import json, fin_plan; p = fin_plan.plan(); p.pop('profile'); p.pop('goals'); p.pop('work_health'); print(json.dumps(p, indent=1))" > py.json

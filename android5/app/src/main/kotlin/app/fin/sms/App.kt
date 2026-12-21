@@ -84,6 +84,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
+        m.celebrated = false        // a new visit: the next milestone waiting can show
         if (m.locked && (leftAt == 0L || System.currentTimeMillis() - leftAt > 120_000)) { unlocked = false; unlock() }
     }
 
@@ -92,10 +93,24 @@ class MainActivity : FragmentActivity() {
         if (Store.phoneOnly(this) && !m.holding()) Local.commit(this)      // not while an Undo is on screen
         m.reload()
         if (Store.paired(this)) { SyncJob.schedulePeriodic(this); if (!m.holding()) m.syncNow(false) }
-        if (Store.paired(this) || Store.phoneOnly(this)) Reminders.schedule(this)
+        quietOldReminders()
     }
 
     override fun onStop() { super.onStop(); leftAt = System.currentTimeMillis() }
+
+    /** Kharcha never sends notifications. Versions before 5.6 could schedule a daily bill reminder: after the update,
+     *  that job and its notification channel are removed, once. What's due shows on Today and Wealth instead. */
+    private fun quietOldReminders() {
+        val prefs = Store.prefs(this)
+        if (prefs.getBoolean("reminders_gone", false)) return
+        try {
+            getSystemService(android.app.job.JobScheduler::class.java)?.cancel(3)        // Reminders.JOB_ID in 5.5
+            getSystemService(android.app.NotificationManager::class.java)?.let { it.cancelAll(); it.deleteNotificationChannel("due") }
+        } catch (e: RuntimeException) {
+            // nothing was scheduled
+        }
+        prefs.edit().putBoolean("reminders_gone", true).remove("remind").apply()
+    }
 
     /** Fingerprint, face or the phone's own PIN. A phone with no screen lock can't lock the app either. */
     fun unlock() {
@@ -170,6 +185,8 @@ internal fun Main(m: Model) {
     }
     m.draft?.let { AddSheet(m, it) { m.draft = null } }
     if (profile) Profile(m) { profile = false }
+    // a milestone, celebrated the moment it happens on any tab, once nothing else is open: in the app, never a notification
+    m.plan?.let { p -> if (m.draft == null && !m.holding() && !m.quiet && !profile) Celebrations(m, p) { m.tab = 2 } }
 }
 
 @Composable

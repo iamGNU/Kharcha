@@ -296,12 +296,39 @@ def cmd_accounts(a):
     txs = read(TX, TX_FIELDS)
     bal = balances(accounts, txs)
     closed = closed_accounts(accounts, txs)
-    rows = [[acc["name"], acc["type"], fmt(bal.get(acc["name"], Decimal(0)))]
+    homes = pot_homes(accounts, txs)
+    rows = [[acc["name"], acc["type"] + (f" in {homes[acc['name']]}" if acc["name"] in homes else ""),
+             fmt(bal.get(acc["name"], Decimal(0)))]
             for acc in accounts if acc["name"] not in closed]
     table(rows, ["Account", "Type", "Balance"], right={2})
     print(f"\nNet worth: {fmt(sum(bal.values(), Decimal(0)))}")
     if closed:
         print(f"Settled and closed: {', '.join(sorted(closed))}")
+    for home in sorted(set(homes.values())):
+        pots = [n for n, h in homes.items() if h == home and bal.get(n, Decimal(0)) != 0]
+        if pots:
+            inside = sum((bal[n] for n in pots), Decimal(0))
+            print(f"{home} holds {fmt(bal.get(home, Decimal(0)) + inside)} in all: {fmt(bal.get(home, Decimal(0)))} free, "
+                  f"{fmt(inside)} set aside ({', '.join(pots)})")
+
+
+def pot_homes(accounts, txs):
+    """A pot is money set aside that never leaves its bank account. Its home is the account most of
+    its money came from, so the bank app's balance is the home's balance plus its pots'."""
+    pots = {acc["name"] for acc in accounts if (acc["type"] or "").lower() == "pot"}
+    flow = defaultdict(Decimal)
+    for t in txs:
+        if t["type"] != "transfer":
+            continue
+        if t["to_account"] in pots and t["account"] not in pots:
+            flow[(t["to_account"], t["account"])] += money(t["amount"])
+        elif t["account"] in pots and t["to_account"] not in pots:
+            flow[(t["account"], t["to_account"])] -= money(t["amount"])
+    homes = {}
+    for (pot, src), v in sorted(flow.items(), key=lambda kv: -kv[1]):
+        if v > 0 and pot not in homes:
+            homes[pot] = src
+    return homes
 
 
 def cmd_account_add(a):
@@ -327,6 +354,27 @@ def cmd_account_set(a):
             acc["opening_balance"] = str(money(a.opening))
     write(ACCOUNTS, ACC_FIELDS, accounts)
     print(f"{name}: opening balance {fmt(money(old))} -> {fmt(money(a.opening))}")
+
+
+def cmd_account_remove(a):
+    """Remove an account nothing uses: no entries, values, FDs, SIPs, goals or plan settings name it."""
+    accounts = read(ACCOUNTS, ACC_FIELDS)
+    name = resolve_account(a.name, accounts)
+    used = []
+    for path in sorted(DATA.glob("*.csv")):
+        if path.name in (ACCOUNTS.name, "app_ops.csv"):
+            continue
+        with path.open(newline="", encoding="utf-8") as f:
+            if any(name in (p.strip() for p in cell.split(";")) for row in csv.reader(f) for cell in row):
+                used.append(path.stem)
+    if used:
+        sys.exit(f"{name} is still used in {', '.join(used)}. Only an account nothing uses can be removed: "
+                 f"delete or move those first.")
+    acc = next(x for x in accounts if x["name"] == name)
+    if money(acc["opening_balance"] or 0) != 0:
+        sys.exit(f"{name} has an opening balance of {fmt(money(acc['opening_balance']))}: set it to 0 first.")
+    write(ACCOUNTS, ACC_FIELDS, [x for x in accounts if x["name"] != name])
+    print(f"Removed account {name}")
 
 
 def cmd_budget(a):
@@ -386,7 +434,7 @@ def main():
     s2 = s.add_subparsers(dest="action", required=True)
     s3 = s2.add_parser("add")
     s3.add_argument("name")
-    s3.add_argument("--type", default="bank", help="bank, cash, wallet, card, loan, receivable, savings, fd, rd, mf, stocks, ppf, epf, nps, gold")
+    s3.add_argument("--type", default="bank", help="bank, cash, wallet, card, loan, receivable, savings, pot (set aside inside a bank account), fd, rd, mf, stocks, ppf, epf, nps, gold")
     s3.add_argument("--opening", default="0", help="opening balance (negative for debt)")
     s3.add_argument("--date", help="opening balance date YYYY-MM-DD")
     s3.set_defaults(func=cmd_account_add)
@@ -398,6 +446,9 @@ def main():
     s3.add_argument("name")
     s3.add_argument("--opening", required=True)
     s3.set_defaults(func=cmd_account_set)
+    s3 = s2.add_parser("remove", help="remove an account that has no entries")
+    s3.add_argument("name")
+    s3.set_defaults(func=cmd_account_remove)
 
     s = sub.add_parser("budget", help="show or set monthly budgets")
     s.add_argument("action", nargs="?", choices=["show", "set", "remove"], default="show")

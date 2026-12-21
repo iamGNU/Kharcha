@@ -156,7 +156,7 @@ final class Plan {
         Set<String> dest = new HashSet<>(p.emergency);
         dest.addAll(linked);
         for (Ledger.Account a : l.accounts) {
-            if (Wealth.INVEST.contains(a.cls()) || "savings".equals(a.type.toLowerCase(Locale.ROOT))) dest.add(a.name);
+            if (Wealth.INVEST.contains(a.cls()) || setAside(a.type)) dest.add(a.name);
         }
 
         // card debt carried past the bill, and loans
@@ -284,7 +284,7 @@ final class Plan {
         BigDecimal have = p.expected ? base : BigDecimal.ZERO, cardDue = BigDecimal.ZERO;
         for (Ledger.Account a : l.accounts) {
             String type = a.type.toLowerCase(Locale.ROOT);
-            if ("cash".equals(a.cls()) && !"savings".equals(type) && !dest.contains(a.name)) have = have.add(a.value);
+            if ("cash".equals(a.cls()) && !setAside(type) && !dest.contains(a.name)) have = have.add(a.value);
             if ("card".equals(type)) cardDue = cardDue.add(a.value.negate().max(BigDecimal.ZERO));
         }
         p.available = have.subtract(cardDue).subtract(p.billsLeft).subtract(p.left);
@@ -378,6 +378,13 @@ final class Plan {
         }
         for (Ledger.Account a : l.accounts) if (a.name.toLowerCase(Locale.ROOT).contains("emergency")) out.add(a.name);
         return out;
+    }
+
+    /** Cash-like accounts that are set aside, not spending money: a savings account, or a pot kept inside the bank.
+     *  Same as fin_plan.DEST_TYPES. */
+    static boolean setAside(String type) {
+        String t = type == null ? "" : type.toLowerCase(Locale.ROOT);
+        return "savings".equals(t) || "pot".equals(t);
     }
 
     /**

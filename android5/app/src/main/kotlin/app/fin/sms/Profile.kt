@@ -2,11 +2,8 @@
 @file:Suppress("DEPRECATION")
 package app.fin.sms
 
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -31,10 +28,19 @@ import androidx.compose.ui.unit.sp
 import java.text.DateFormat
 import java.util.Date
 
-internal const val VERSION = "5.5"
+internal const val VERSION = "5.6"
 
 /** What changed in each version, newest first. After an update, Today shows only the versions since the one you last saw. */
 internal val RELEASES = listOf(
+    "5.6" to listOf(
+        "Check your bank balance: type what your bank app shows and Kharcha tells you if it matches, what a difference could be, and the entries since your last check. Once a week, Today asks.",
+        "Lent someone money? Pick Lent when you add it and say who. Kharcha tracks what they owe and closes it when they pay you back (Paid back).",
+        "Spent and Received only offer bank, cash, wallet and card. Savings, pots and FDs wait behind More, so a snack can't land in your emergency fund.",
+        "Goals can set money aside inside your bank account. It stays in your bank, isn't counted as money to spend, and your bank balance still matches.",
+        "Trips: save the rides you take together, like home to office, and add them all with one tap.",
+        "Reaching a milestone, like your emergency fund or health cover, now gets a proper celebration.",
+        "Kharcha no longer sends any notifications. What's due shows on Today and Wealth.",
+    ),
     "5.5" to listOf(
         "While you type a note, tap anywhere in the amount area to get the number pad back.",
         "After an update, this note shows only what's new since your last version, and closes with Got it.",
@@ -93,12 +99,10 @@ internal fun Profile(m: Model, onClose: () -> Unit) {
     val phone = Store.phoneOnly(ctx)
     val h = remember { Handler(Looper.getMainLooper()) }
     var page by remember { mutableStateOf("") }
-    var remind by remember { mutableStateOf(prefs.getBoolean("remind", true)) }
     var confirm by remember { mutableStateOf("") }
     var backupOn by remember { mutableStateOf(Vault.on(ctx)) }
     var tree by remember { mutableStateOf<Uri?>(null) }
     var restoring by remember { mutableStateOf<Uri?>(null) }
-    val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (!ok) m.say("Reminders need the notification permission.") }
     val pickTree = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) { ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION); tree = uri }
     }
@@ -118,11 +122,7 @@ internal fun Profile(m: Model, onClose: () -> Unit) {
         }
         Toggle(Icons.Rounded.VisibilityOff, "Hide amounts", "Shows •••• instead of figures, and hides the app in recent apps", m.hide) { m.hide = it; prefs.edit().putBoolean("hide", it).apply() }
         Item(Icons.Rounded.Shield, "Your data", "What's stored and where") { page = "data" }
-        Label("Reminders and feel")
-        Toggle(Icons.Rounded.Notifications, "Bill reminders", "One quiet note a day when a SIP, premium or FD needs you", remind) {
-            remind = it; prefs.edit().putBoolean("remind", it).apply()
-            if (it && Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
+        Label("Feel")
         Toggle(Icons.Rounded.Vibration, "Buzz on taps", "A short buzz when you save", m.buzz) { m.buzz = it; prefs.edit().putBoolean("buzz", it).apply() }
         Label("Your entries")
         Item(Icons.Rounded.RestoreFromTrash, "Recently deleted", "${m.trash().length()} kept for 30 days") { page = "trash" }

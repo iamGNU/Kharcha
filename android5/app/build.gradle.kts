@@ -7,7 +7,7 @@ plugins {
 }
 
 val engine = listOf("Store", "Api", "Local", "Ledger", "Wealth", "Plan", "SmsParse", "BankFilter", "Backup",
-    "SyncJob", "ShareActivity", "Reminders")
+    "SyncJob", "ShareActivity")
 
 android {
     namespace = "app.fin.sms"
@@ -16,8 +16,8 @@ android {
         applicationId = "app.fin.sms"
         minSdk = 29
         targetSdk = 36
-        versionCode = 17
-        versionName = "5.5"
+        versionCode = 18
+        versionName = "5.6"
     }
     signingConfigs {
         create("fin") {

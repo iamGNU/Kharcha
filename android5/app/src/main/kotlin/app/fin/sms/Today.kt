@@ -34,6 +34,7 @@ internal fun Today(m: Model, onProfile: () -> Unit) {
     val p = m.plan
     var breakdown by remember { mutableStateOf(false) }
     var review by remember { mutableStateOf(false) }
+    var checking by remember { mutableStateOf<String?>(null) }
     val prefs = Store.prefs(m.ctx)
     // after an update: what changed since the version you last saw (not the whole history)
     val news = remember { val seen = prefs.getString("seen_version", "") ?: ""; if (seen == VERSION) emptyList() else changesSince(seen) }
@@ -62,7 +63,7 @@ internal fun Today(m: Model, onProfile: () -> Unit) {
                 }
             }
             Hero(m, p) { breakdown = true }
-            DoNext(m, p) { review = true }
+            DoNext(m, p, onCheck = { checking = it }) { review = true }
         }
         val today = m.today()
         val mine = L.txs.filter { it.date == today }.sortedByDescending { it.seq }
@@ -75,7 +76,8 @@ internal fun Today(m: Model, onProfile: () -> Unit) {
     }
     if (breakdown && p != null) Breakdown(m, p) { breakdown = false }
     if (review) Review(m) { review = false }
-    if (p != null && !fresh) Milestones(m, p)          // one thing at a time: a milestone waits for the update note
+    checking?.let { n -> m.L.account(n)?.let { a -> BalanceCheck(m, a) { checking = null } } ?: run { checking = null } }
+    SideEffect { m.quiet = fresh }          // one thing at a time: a milestone waits for the update note
     if (fresh) {
         val gotIt = { fresh = false; prefs.edit().putString("seen_version", VERSION).apply() }
         Sheet(if (news.size == 1) "What's new in ${news[0].first}" else "What's new", gotIt) {
@@ -83,32 +85,6 @@ internal fun Today(m: Model, onProfile: () -> Unit) {
             Button(onClick = gotIt, Modifier.fillMaxWidth().padding(top = 8.dp).height(50.dp), shape = MaterialTheme.shapes.medium) { Text("Got it") }
         }
     }
-}
-
-/** A short celebration at real moments: a month's saving done, a step finished, a goal reached. Each shows once. */
-@Composable
-private fun Milestones(m: Model, p: Plan) {
-    val prefs = Store.prefs(m.ctx)
-    val reached = ArrayList<Pair<String, String>>()
-    if (p.step("starter")?.status == "done") reached.add("starter" to "Your starter emergency fund is full. A surprise bill no longer means debt.")
-    if (p.step("full")?.status == "done") reached.add("full" to "Your full emergency fund is in place: ${p.months} months of costs, set aside.")
-    if (p.step("debt")?.status == "done" && p.cards.isNotEmpty()) reached.add("debt" to "No card debt carried. That's the best return there is.")
-    if (!p.expected && p.target.signum() > 0 && p.left.signum() == 0) reached.add("month:${p.month}" to "You paid yourself first this month: ${m.L.fmt(p.setAside)} set aside before spending.")
-    for (g in p.goals) if (g.status == "done") reached.add("goal:${g.goal.name}" to "Goal reached: ${g.goal.name}.")
-    val seen = prefs.getStringSet("milestones", emptySet())!!
-    if (!prefs.getBoolean("milestones_init", false)) {          // what was already true before this version isn't news
-        prefs.edit().putStringSet("milestones", seen + reached.map { it.first }).putBoolean("milestones_init", true).apply()
-        return
-    }
-    var tick by remember { mutableStateOf(0) }
-    tick
-    val next = reached.firstOrNull { !seen.contains(it.first) } ?: return
-    val grow = remember(next.first) { androidx.compose.animation.core.Animatable(0.3f) }
-    LaunchedEffect(next.first) { grow.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 300f)) }
-    AlertDialog(onDismissRequest = { prefs.edit().putStringSet("milestones", seen + next.first).apply(); tick++ },
-        icon = { Box(Modifier.size((64 * grow.value).dp), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.EmojiEvents, null, Modifier.fillMaxSize(), tint = X.warn) } },
-        title = { Text("Well done") }, text = { Text(next.second, fontSize = 16.sp, lineHeight = 23.sp) },
-        confirmButton = { TextButton(onClick = { prefs.edit().putStringSet("milestones", seen + next.first).apply(); tick++ }) { Text("Nice") } })
 }
 
 /** The one number: what's left to spend today. */
@@ -149,7 +125,7 @@ private class Next(val icon: ImageVector, val over: String, val title: String, v
 
 /** The single most useful thing to do right now. */
 @Composable
-private fun DoNext(m: Model, p: Plan?, onReview: () -> Unit) {
+private fun DoNext(m: Model, p: Plan?, onCheck: (String) -> Unit, onReview: () -> Unit) {
     val L = m.L
     val prefs = Store.prefs(m.ctx)
     val nudged = prefs.getStringSet("nudged", emptySet())!!
@@ -184,6 +160,16 @@ private fun DoNext(m: Model, p: Plan?, onReview: () -> Unit) {
             return@run Next(categoryIcon(c), "Budget", if (level == "100") "$c is over its budget" else "$c is at ${Math.round(spent.toDouble() / b.toDouble() * 100)}% of its budget",
                 if (level == "100") "${m.fmt(spent)} spent against ${m.fmt(b)} for ${monthName(ym)}." else "${m.fmt(b - spent)} left of ${m.fmt(b)} for ${monthName(ym)}.", "OK", act = { hush(key) })
         }
+        // once a week: does the bank account match the bank app? A missed entry is easy to find the same week
+        checkDue(m)?.let { a ->
+            val key = "check:${a.name}:" + LocalDate.now().get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR)
+            if (!nudged.contains(key)) {
+                val c = lastCheck(m, a.name)
+                return@run Next(Icons.Rounded.FactCheck, "Weekly check", "Does ${a.name} match your bank app?",
+                    (if (c != null) "Last checked ${daysAgo(c.date)} days ago. " else "") + "Kharcha has ${m.fmt(inBank(L, a))}. A quick look catches a missed entry while you still remember it.",
+                    "Check now", "Later", act = { hush(key); onCheck(a.name) }, act2 = { hush(key) })
+            }
+        }
         // last month, looked back on in the first week
         val last = java.time.YearMonth.now().minusMonths(1).toString()
         if (LocalDate.now().dayOfMonth <= 7 && !nudged.contains("review:$last") && L.month(last).spent.signum() > 0) return@run Next(Icons.Rounded.Insights, "Month in review",
@@ -192,7 +178,7 @@ private fun DoNext(m: Model, p: Plan?, onReview: () -> Unit) {
         spotRepeat(L)?.let { t ->
             val key = "repeat:" + t.title().lowercase()
             if (!nudged.contains(key)) return@run Next(Icons.Rounded.Autorenew, "Spotted", "Make ${t.title()} a monthly bill?",
-                "You've paid ${m.fmt(t.amount)} for it three months running. As a regular payment, Kharcha reminds you and counts it before you spend.", "Yes", "No",
+                "You've paid ${m.fmt(t.amount)} for it three months running. As a regular payment, Kharcha shows when it's due and counts it before you spend.", "Yes", "No",
                 act = {
                     val next = LocalDate.parse(t.date).plusMonths(1)
                     m.queue("recur_save", m.fields("name", t.title(), "amount", Ledger.plain(t.amount), "every", "monthly", "account", t.account, "to", "", "type", "expense",
